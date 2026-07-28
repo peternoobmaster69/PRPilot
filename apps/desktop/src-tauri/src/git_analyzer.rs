@@ -3,8 +3,9 @@ use crate::types::{
 };
 use std::{
     collections::HashMap,
+    fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
 };
 
 pub fn inspect_repository(
@@ -351,20 +352,47 @@ fn parse_file_diff(path: &str, output: &str, max_lines: usize) -> FileDiff {
     }
 }
 
-pub fn remote_branch_exists(repository: &RepositoryInfo) -> Result<bool, String> {
+pub fn origin_url(repository: &RepositoryInfo) -> Option<String> {
+    git_optional(
+        Path::new(&repository.path),
+        &["remote", "get-url", "origin"],
+    )
+    .map(|value| value.trim().to_string())
+}
+
+pub fn link_github_origin(repository: &RepositoryInfo, remote_url: &str) -> Result<(), String> {
+    let root = Path::new(&repository.path);
+    if origin_url(repository).is_some() {
+        return Err(
+            "This repository already has an origin remote. PRPilot did not replace it.".into(),
+        );
+    }
+    git(root, &["remote", "add", "origin", remote_url])
+        .map(|_| ())
+        .map_err(|error| format!("Could not add the GitHub repository as origin: {error}"))
+}
+
+pub fn remote_branch_exists(
+    repository: &RepositoryInfo,
+    github_token: &str,
+) -> Result<bool, String> {
+    let root = Path::new(&repository.path);
+    let remote_url = origin_url(repository).ok_or_else(|| {
+        "This repository has no origin remote. Link it from the PR Draft screen, or add one with `git remote add origin https://github.com/OWNER/REPOSITORY.git`.".to_string()
+    })?;
+    let auth_token = github_https_token(&remote_url, github_token);
     let remote_reference = format!("refs/heads/{}", repository.current_branch);
-    let output = Command::new("git")
-        .current_dir(&repository.path)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args([
+    let output = authenticated_git_output(
+        root,
+        &[
             "ls-remote",
             "--exit-code",
             "--heads",
             "origin",
             &remote_reference,
-        ])
-        .output()
-        .map_err(|error| format!("Could not run Git: {error}"))?;
+        ],
+        auth_token,
+    )?;
     if output.status.success() {
         return Ok(true);
     }
@@ -373,13 +401,13 @@ pub fn remote_branch_exists(repository: &RepositoryInfo) -> Result<bool, String>
     }
     let details = String::from_utf8_lossy(&output.stderr);
     Err(format!(
-        "Could not check branch '{}' on origin. Verify the remote and authenticate Git Credential Manager or your SSH agent, then retry. {}",
+        "Could not reach origin while checking branch '{}'. Verify the origin URL with `git remote -v`, confirm that the stored GitHub token has repository access (or authenticate your SSH agent for an SSH origin), and retry. {}",
         repository.current_branch,
         details.trim()
     ))
 }
 
-pub fn push_current_branch(repository: &RepositoryInfo) -> Result<(), String> {
+pub fn push_current_branch(repository: &RepositoryInfo, github_token: &str) -> Result<(), String> {
     let root = Path::new(&repository.path);
     let current_branch = git(root, &["branch", "--show-current"])?;
     if current_branch.trim() != repository.current_branch {
@@ -389,33 +417,104 @@ pub fn push_current_branch(repository: &RepositoryInfo) -> Result<(), String> {
             current_branch.trim()
         ));
     }
-    git(root, &["remote", "get-url", "origin"])
-        .map_err(|_| "This repository has no origin remote to push to.".to_string())?;
+    let remote_url = origin_url(repository).ok_or_else(|| {
+        "This repository has no origin remote. Link it from the PR Draft screen, or add one with `git remote add origin https://github.com/OWNER/REPOSITORY.git`.".to_string()
+    })?;
+    let auth_token = github_https_token(&remote_url, github_token);
     git(
         root,
         &["check-ref-format", "--branch", &repository.current_branch],
     )
     .map_err(|_| "The current branch name is not safe to push.".to_string())?;
-    if remote_branch_exists(repository)? {
+    if remote_branch_exists(repository, auth_token)? {
         return Ok(());
     }
 
     let refspec = format!("HEAD:refs/heads/{}", repository.current_branch);
-    let output = Command::new("git")
-        .current_dir(root)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args(["push", "--set-upstream", "origin", &refspec])
-        .output()
-        .map_err(|error| format!("Could not start Git push: {error}"))?;
+    let output = authenticated_git_output(
+        root,
+        &["push", "--set-upstream", "origin", &refspec],
+        auth_token,
+    )?;
     if !output.status.success() {
         let details = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
-            "Git could not push branch '{}'. Authenticate Git Credential Manager or your SSH agent, confirm you have repository write access, and retry. {}",
+            "GitHub could not push branch '{}'. Confirm that the stored token can write to this repository and, for an organization repository, that any required SSO authorization is active. {}",
             repository.current_branch,
             details.trim()
         ));
     }
     Ok(())
+}
+
+fn github_https_token<'a>(remote_url: &str, github_token: &'a str) -> &'a str {
+    let is_github_https = url::Url::parse(remote_url)
+        .ok()
+        .is_some_and(|url| url.scheme() == "https" && url.host_str() == Some("github.com"));
+    if is_github_https {
+        github_token
+    } else {
+        ""
+    }
+}
+
+fn authenticated_git_output(
+    root: &Path,
+    args: &[&str],
+    github_token: &str,
+) -> Result<Output, String> {
+    let askpass = (!github_token.trim().is_empty())
+        .then(GitHubAskPass::new)
+        .transpose()?;
+    let mut command = Command::new("git");
+    command.current_dir(root).env("GIT_TERMINAL_PROMPT", "0");
+    if let Some(askpass) = askpass.as_ref() {
+        command
+            .arg("-c")
+            .arg("credential.helper=")
+            .env("GIT_ASKPASS", &askpass.path)
+            .env("PRPILOT_GITHUB_TOKEN", github_token);
+    }
+    command.args(args);
+    command
+        .output()
+        .map_err(|error| format!("Could not run Git: {error}"))
+}
+
+struct GitHubAskPass {
+    path: PathBuf,
+}
+
+impl GitHubAskPass {
+    fn new() -> Result<Self, String> {
+        let extension = if cfg!(windows) { "cmd" } else { "sh" };
+        let path = std::env::temp_dir().join(format!(
+            "prpilot-github-askpass-{}.{}",
+            uuid::Uuid::new_v4(),
+            extension
+        ));
+        let script = if cfg!(windows) {
+            "@echo off\r\necho %~1 | findstr /I \"username\" >nul\r\nif not errorlevel 1 (echo x-access-token) else (echo %PRPILOT_GITHUB_TOKEN%)\r\n"
+        } else {
+            "#!/bin/sh\ncase \"$1\" in *Username*|*username*) printf '%s\\n' 'x-access-token' ;; *) printf '%s\\n' \"$PRPILOT_GITHUB_TOKEN\" ;; esac\n"
+        };
+        fs::write(&path, script)
+            .map_err(|error| format!("Could not prepare secure GitHub authentication: {error}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).map_err(|error| {
+                format!("Could not secure GitHub authentication helper: {error}")
+            })?;
+        }
+        Ok(Self { path })
+    }
+}
+
+impl Drop for GitHubAskPass {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }
 
 fn resolve_base(root: &Path, preferred: Option<&str>) -> Result<String, String> {

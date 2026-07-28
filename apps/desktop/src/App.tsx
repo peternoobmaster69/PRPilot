@@ -668,7 +668,7 @@ function Draft({ analysis, onChange, showNotice }: {
   const [regenerating, setRegenerating] = useState(false);
   const [preview, setPreview] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [createProgress, setCreateProgress] = useState<"checking" | "pushing" | "creating">("checking");
+  const [createProgress, setCreateProgress] = useState<"linking" | "checking" | "pushing" | "creating">("checking");
   const [operationError, setOperationError] = useState("");
   const [template, setTemplate] = useState<DraftTemplate>("readiness");
   const [contextPreview, setContextPreview] = useState<string | null>(null);
@@ -757,11 +757,35 @@ function Draft({ analysis, onChange, showNotice }: {
     setCreateProgress("checking");
     setOperationError("");
     try {
+      let origin = await api.getOriginUrl(analysis.id);
+      if (!origin) {
+        const repository = window.prompt(
+          "This local repository has no origin. Enter the GitHub repository as OWNER/REPOSITORY or paste its HTTPS URL:",
+        );
+        if (repository === null) {
+          showNotice("GitHub linking cancelled");
+          return;
+        }
+        if (!repository.trim()) {
+          throw new Error("Enter a GitHub repository before continuing.");
+        }
+        const approved = window.confirm(
+          `Link this local repository to '${repository.trim()}' as origin?\n\nPRPilot will verify access using the GitHub token in Settings and update this repository's local .git/config. The token will not be stored in the remote URL.`,
+        );
+        if (!approved) {
+          showNotice("GitHub linking cancelled");
+          return;
+        }
+        setCreateProgress("linking");
+        origin = await api.linkGithubOrigin(analysis.id, repository.trim());
+        showNotice(`Linked origin to ${origin}`);
+        setCreateProgress("checking");
+      }
       const exists = await api.remoteBranchExists(analysis.id);
       if (!exists) {
         const branch = analysis.repository.currentBranch;
         const approved = window.confirm(
-          `Branch '${branch}' does not exist on origin.\n\nAllow PRPilot to run this non-force push using your existing Git credentials?\n\ngit push --set-upstream origin HEAD:refs/heads/${branch}`,
+          `Branch '${branch}' does not exist on origin.\n\nAllow PRPilot to run this non-force push using the GitHub token stored in Settings?\n\ngit push --set-upstream origin HEAD:refs/heads/${branch}`,
         );
         if (!approved) {
           showNotice("Branch push cancelled");
@@ -786,13 +810,17 @@ function Draft({ analysis, onChange, showNotice }: {
     }
   };
   const createActivity = {
+    linking: {
+      title: "Linking repository to GitHub",
+      detail: "Verifying token access and adding the HTTPS repository as origin…",
+    },
     checking: {
       title: "Checking remote branch",
       detail: `Looking for ${analysis.repository.currentBranch} on origin…`,
     },
     pushing: {
       title: "Pushing branch to origin",
-      detail: "Using your existing Git Credential Manager or SSH authentication. PRPilot never force-pushes.",
+      detail: "Using the GitHub token from OS secure storage. PRPilot never force-pushes or stores the token in Git configuration.",
     },
     creating: {
       title: "Creating GitHub draft PR",
@@ -843,7 +871,7 @@ function Draft({ analysis, onChange, showNotice }: {
       </Panel>
       <div className="draft-actions">
         <button className="secondary" onClick={copy} disabled={regenerating || saving || creating}><Copy size={16} />Copy markdown</button>
-        <button className="github-button" onClick={create} disabled={creating || regenerating || saving}><Github size={17} />{creating ? createProgress === "pushing" ? "Pushing…" : "Creating…" : "Create draft PR"}<ArrowUpRight size={15} /></button>
+        <button className="github-button" onClick={create} disabled={creating || regenerating || saving}><Github size={17} />{creating ? createProgress === "linking" ? "Linking…" : createProgress === "pushing" ? "Pushing…" : "Creating…" : "Create draft PR"}<ArrowUpRight size={15} /></button>
       </div>
     </div>
   );
@@ -1008,7 +1036,7 @@ function SettingsScreen({ showNotice, onAiEnabledChange }: {
         </div>
       </Panel>
       <Panel title="Privacy boundaries">
-        <ul className="privacy-list"><li><Check size={15} />Full source files and environment values are never sent.</li><li><Check size={15} />Ignored files, generated output, and common secret patterns are excluded.</li><li><Check size={15} />Test execution always requires an explicit click and confirmation.</li><li><Check size={15} />A missing remote branch is pushed only after explicit confirmation; PRPilot never force-pushes.</li></ul>
+        <ul className="privacy-list"><li><Check size={15} />Full source files and environment values are never sent.</li><li><Check size={15} />Ignored files, generated output, and common secret patterns are excluded.</li><li><Check size={15} />Test execution always requires an explicit click and confirmation.</li><li><Check size={15} />Linking an origin and pushing a missing branch each require explicit confirmation. The GitHub token stays in OS secure storage and is never written to Git configuration.</li></ul>
       </Panel>
       <Panel
         title="Updates"

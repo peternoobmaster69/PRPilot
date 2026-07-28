@@ -729,15 +729,16 @@ Open PR URL
 3. Read git remote origin URL.
 4. Resolve owner/repo.
 5. Check whether current branch exists remotely.
-6. If the branch is not pushed, request explicit permission for a non-force upstream push.
-7. Push only after approval, using the user's existing Git credentials.
-8. Create PR with head/base/title/body.
-9. Open PR URL in browser.
+6. If `origin` is missing, ask for the GitHub repository and request permission to link it after verifying token access.
+7. If the branch is not pushed, request explicit permission for a non-force upstream push.
+8. Push only after approval, using the GitHub token from OS secure storage without persisting it in Git configuration.
+9. Create PR with head/base/title/body.
+10. Open PR URL in browser.
 ```
 
 ### Important MVP constraint
 
-PRPilot must never push automatically or force-push. If the current branch is missing on origin, show the exact non-force push command and require explicit confirmation. The user may instead decline and push from their terminal or IDE.
+PRPilot must never link or push automatically and must never force-push. If `origin` is missing, verify the selected GitHub repository with the securely stored token and require explicit confirmation before changing local Git configuration. If the current branch is missing on origin, show the exact non-force push command and require a separate confirmation. Never persist the token in the remote URL or Git configuration.
 
 ---
 
@@ -869,10 +870,10 @@ For macOS distribution outside the App Store, plan for signing and notarization.
 | 4. Test Detection and Runner | Complete | Package-script detection, explicit confirmation, live progress, cancellation, output, status, and persistence are implemented. |
 | 5. AI-generated Analysis | Complete | AI is optional and supports configurable Responses/Chat Completions URLs and authentication; exact redacted context preview and secure key storage are implemented. |
 | 6. PR Draft Screen | Complete | Editable/previewable drafts, local persistence, regeneration feedback, three templates, clipboard copy, and exhaustive changed-file inventory are implemented. |
-| 7. GitHub Create PR | Complete | Remote validation, permission-gated non-force branch push, secure token use, draft PR creation, URL persistence, and automatic browser opening are implemented. |
+| 7. GitHub Create PR | Complete | Permission-gated origin linking and non-force branch push, secure token use, draft PR creation, URL persistence, and automatic browser opening are implemented. |
 | 8. Packaging | Implementation complete; publishing gated | Windows debug/release MSI and NSIS bundles build and launch locally. Signed updater, durable logs, release notes, and Windows/macOS release automation are configured. A real GitHub remote plus publisher-owned Windows, Apple, and updater signing credentials are still required to execute and validate public Windows/macOS distribution. |
 
-Local verification completed on Windows: TypeScript typecheck/build, Rust formatting, strict Clippy, 26 Rust tests, debug installers, release installers, and executable launch smoke test all pass.
+Local verification completed on Windows: TypeScript typecheck/build, Rust formatting, strict Clippy, 28 Rust tests, debug installers, release installers, and executable launch smoke test all pass.
 
 ### Milestone 0: Product Skeleton
 
@@ -1045,7 +1046,7 @@ Deliverables:
 GitHub auth
 Resolve origin remote
 Validate base/head branch
-Explicitly confirm and push a missing remote branch without force
+Explicitly confirm linking a missing origin and pushing a missing remote branch without force
 Create draft PR
 Open PR in browser
 Store PR URL
@@ -1054,7 +1055,7 @@ Store PR URL
 Definition of done:
 
 ```text
-User can create a GitHub PR from the generated draft. If the branch is missing remotely, the user can explicitly approve a non-force push first.
+User can create a GitHub PR from the generated draft. If origin is missing, the user can explicitly link an accessible GitHub repository using the securely stored token. If the branch is missing remotely, the user can separately approve a non-force push.
 ```
 
 ---

@@ -327,15 +327,36 @@ fn get_ai_context_preview(state: State<AppState>, analysis_id: String) -> Result
 }
 
 #[tauri::command]
+fn get_origin_url(state: State<AppState>, analysis_id: String) -> Result<Option<String>, String> {
+    let analysis = db::analysis_by_id(&db::connect(&state.database_path)?, &analysis_id)?;
+    Ok(git_analyzer::origin_url(&analysis.repository))
+}
+
+#[tauri::command]
+fn link_github_origin(
+    state: State<AppState>,
+    analysis_id: String,
+    repository: String,
+) -> Result<String, String> {
+    let analysis = db::analysis_by_id(&db::connect(&state.database_path)?, &analysis_id)?;
+    let token = security::get_secret("github_token")?;
+    let remote_url = github_client::resolve_github_repository(&repository, &token)?;
+    git_analyzer::link_github_origin(&analysis.repository, &remote_url)?;
+    Ok(remote_url)
+}
+
+#[tauri::command]
 fn remote_branch_exists(state: State<AppState>, analysis_id: String) -> Result<bool, String> {
     let analysis = db::analysis_by_id(&db::connect(&state.database_path)?, &analysis_id)?;
-    git_analyzer::remote_branch_exists(&analysis.repository)
+    let token = security::get_secret("github_token")?;
+    git_analyzer::remote_branch_exists(&analysis.repository, &token)
 }
 
 #[tauri::command]
 fn push_current_branch(state: State<AppState>, analysis_id: String) -> Result<(), String> {
     let analysis = db::analysis_by_id(&db::connect(&state.database_path)?, &analysis_id)?;
-    git_analyzer::push_current_branch(&analysis.repository)
+    let token = security::get_secret("github_token")?;
+    git_analyzer::push_current_branch(&analysis.repository, &token)
 }
 
 #[tauri::command]
@@ -369,6 +390,7 @@ fn save_settings(
     ai_analyzer::validate_settings(&settings)?;
     if let Some(token) = github_token.filter(|value| !value.trim().is_empty()) {
         security::save_secret("github_token", token.trim())?;
+        security::verify_secret("github_token", token.trim())?;
     }
     let supplied_ai_key = ai_api_key.filter(|value| !value.trim().is_empty());
     if let Some(key) = supplied_ai_key.as_ref() {
@@ -469,6 +491,8 @@ pub fn run() {
             save_pr_draft,
             generate_pr_draft,
             get_ai_context_preview,
+            get_origin_url,
+            link_github_origin,
             remote_branch_exists,
             push_current_branch,
             create_github_pr,

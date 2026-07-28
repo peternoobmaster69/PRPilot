@@ -182,13 +182,52 @@ fn pushes_a_missing_branch_to_origin_without_force() {
     fixture.commit("add feature");
     let repository =
         git_analyzer::inspect_repository(fixture.path(), None).expect("inspect repository");
+    let token = "github_pat_test_value";
 
-    assert!(!git_analyzer::remote_branch_exists(&repository).expect("check missing branch"));
-    git_analyzer::push_current_branch(&repository).expect("push current branch");
-    assert!(git_analyzer::remote_branch_exists(&repository).expect("check pushed branch"));
+    assert!(!git_analyzer::remote_branch_exists(&repository, token).expect("check missing branch"));
+    git_analyzer::push_current_branch(&repository, token).expect("push current branch");
+    assert!(git_analyzer::remote_branch_exists(&repository, token).expect("check pushed branch"));
 
     let remote_ref = fixture.git(&["ls-remote", "--heads", "origin", "refs/heads/feature/push"]);
     assert!(!remote_ref.stdout.is_empty());
+}
+
+#[test]
+fn reports_a_missing_origin_before_checking_the_remote_branch() {
+    let fixture = GitFixture::new("main");
+    fixture.write("README.md", "# Fixture\n");
+    fixture.commit("base");
+    let repository =
+        git_analyzer::inspect_repository(fixture.path(), None).expect("inspect repository");
+
+    let error = git_analyzer::remote_branch_exists(&repository, "").expect_err("missing origin");
+
+    assert!(error.contains("no origin remote"));
+    assert!(error.contains("git remote add origin"));
+}
+
+#[test]
+fn links_a_github_origin_without_storing_a_token_in_the_remote_url() {
+    let fixture = GitFixture::new("main");
+    fixture.write("README.md", "# Fixture\n");
+    fixture.commit("base");
+    let repository =
+        git_analyzer::inspect_repository(fixture.path(), None).expect("inspect repository");
+    let remote_url = "https://github.com/example/prpilot-fixture.git";
+
+    git_analyzer::link_github_origin(&repository, remote_url).expect("link origin");
+
+    assert_eq!(
+        git_analyzer::origin_url(&repository).as_deref(),
+        Some(remote_url)
+    );
+    let config = fs::read_to_string(fixture.path().join(".git/config")).expect("read git config");
+    assert!(!config.contains("github_pat_"));
+    assert!(!config.contains("x-access-token"));
+    let replacement_error =
+        git_analyzer::link_github_origin(&repository, "https://github.com/example/other.git")
+            .expect_err("must not replace origin");
+    assert!(replacement_error.contains("did not replace"));
 }
 
 #[test]
