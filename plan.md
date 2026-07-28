@@ -871,7 +871,7 @@ For macOS distribution outside the App Store, plan for signing and notarization.
 | 7. GitHub Create PR | Complete | Remote validation, secure token use, draft PR creation, URL persistence, and automatic browser opening are implemented. |
 | 8. Packaging | Implementation complete; publishing gated | Windows debug/release MSI and NSIS bundles build and launch locally. Signed updater, durable logs, release notes, and Windows/macOS release automation are configured. A real GitHub remote plus publisher-owned Windows, Apple, and updater signing credentials are still required to execute and validate public Windows/macOS distribution. |
 
-Local verification completed on Windows: TypeScript typecheck/build, Rust formatting, strict Clippy, 21 Rust tests, debug installers, release installers, and executable launch smoke test all pass.
+Local verification completed on Windows: TypeScript typecheck/build, Rust formatting, strict Clippy, 22 Rust tests, debug installers, release installers, and executable launch smoke test all pass.
 
 ### Milestone 0: Product Skeleton
 

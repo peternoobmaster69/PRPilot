@@ -515,10 +515,14 @@ fn signals(path: &str, category: &str) -> Vec<String> {
 }
 
 pub fn is_test(path: &str) -> bool {
+    let path = path.replace('\\', "/").to_lowercase();
     path.contains("__tests__")
+        || path.starts_with("tests/")
         || path.contains("/tests/")
         || path.contains(".test.")
         || path.contains(".spec.")
+        || path.ends_with("_test.rs")
+        || path.ends_with("_tests.rs")
 }
 
 fn redact(input: &str) -> String {
@@ -537,6 +541,8 @@ mod tests {
     fn classifies_common_files() {
         assert_eq!(classify("src/auth/session.ts"), "source");
         assert_eq!(classify("src/auth/session.test.ts"), "test");
+        assert_eq!(classify("src/integration_tests.rs"), "test");
+        assert_eq!(classify("tests/application.rs"), "test");
         assert_eq!(classify(".github/workflows/ci.yml"), "ci");
         assert_eq!(classify("pnpm-lock.yaml"), "dependency");
     }

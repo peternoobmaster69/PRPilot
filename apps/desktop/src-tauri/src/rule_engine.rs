@@ -28,7 +28,7 @@ pub fn evaluate(
             "testing",
             "high",
             "Source files changed, but the branch contains no test-file changes.",
-            "At least one source file changed and no *.test.*, *.spec.*, or tests/ file changed.",
+            "At least one source file changed and no recognized JavaScript, TypeScript, or Rust test file changed.",
             "Add focused tests or record why existing coverage is sufficient.",
             None,
             -20,
@@ -247,5 +247,33 @@ mod tests {
         assert_eq!(findings[0].rule_id, "source_without_tests");
         assert_eq!(score, 80);
         assert_eq!(verdict, "ready");
+    }
+
+    #[test]
+    fn rust_integration_test_satisfies_source_test_coverage_rule() {
+        let files = vec![
+            ChangedFile {
+                path: "src/git_analyzer.rs".into(),
+                status: "modified".into(),
+                additions: 2,
+                deletions: 0,
+                extension: "rs".into(),
+                category: "source".into(),
+                risk_signals: vec![],
+            },
+            ChangedFile {
+                path: "src/integration_tests.rs".into(),
+                status: "modified".into(),
+                additions: 10,
+                deletions: 0,
+                extension: "rs".into(),
+                category: "test".into(),
+                risk_signals: vec![],
+            },
+        ];
+        let (findings, _, _, _) = evaluate(&files, &[], "");
+        assert!(!findings
+            .iter()
+            .any(|finding| finding.rule_id == "source_without_tests"));
     }
 }
