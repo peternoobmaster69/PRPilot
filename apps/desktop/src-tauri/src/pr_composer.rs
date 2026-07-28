@@ -10,6 +10,30 @@ pub fn compose(analysis: &AnalysisResult) -> PullRequestDraft {
         .map(|file| format!("- `{}` — {} {}", file.path, file.status, file.category))
         .collect::<Vec<_>>()
         .join("\n");
+    let symbols = if analysis.changed_symbols.is_empty() {
+        "- No JavaScript/TypeScript declarations overlapped changed lines.".into()
+    } else {
+        analysis
+            .changed_symbols
+            .iter()
+            .take(15)
+            .map(|symbol| {
+                format!(
+                    "- `{}` {} `{}` in `{}`:{}",
+                    if symbol.exported {
+                        "exported"
+                    } else {
+                        "internal"
+                    },
+                    symbol.kind,
+                    symbol.name,
+                    symbol.file_path,
+                    symbol.start_line
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
     let risks = if analysis.findings.is_empty() {
         "- No deterministic risks detected.".into()
     } else {
@@ -49,12 +73,13 @@ pub fn compose(analysis: &AnalysisResult) -> PullRequestDraft {
     let body = format!(
         "## Summary\n\nPrepare `{}` for merge into `{}`. This branch changes {} files (+{} −{}).\n\n\
          ## Changes\n\n{}\n\n\
+         ### Changed symbols\n\n{}\n\n\
          ## Risks\n\n{}\n\n\
          ## Test evidence\n\n{}\n\n\
          ## Reviewer notes\n\n- Readiness: **{}** ({}/100)\n- Focus review on the findings and sensitive paths listed above.\n\n\
          ## Rollback plan\n\n{}\n",
         repo.current_branch, repo.base_branch, analysis.changed_files.len(), analysis.additions, analysis.deletions,
-        changes, risks, tests, analysis.verdict.replace('_', " "), analysis.readiness_score, rollback
+        changes, symbols, risks, tests, analysis.verdict.replace('_', " "), analysis.readiness_score, rollback
     );
     PullRequestDraft {
         id: if analysis.draft.id.is_empty() {

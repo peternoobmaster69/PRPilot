@@ -1,15 +1,20 @@
-use crate::types::{ChangedFile, Finding, ScoreItem};
+use crate::types::{ChangedFile, ChangedSymbol, Finding, ScoreItem};
 
-pub fn evaluate(files: &[ChangedFile], diff: &str) -> (Vec<Finding>, i64, String, Vec<ScoreItem>) {
+pub fn evaluate(
+    files: &[ChangedFile],
+    symbols: &[ChangedSymbol],
+    diff: &str,
+) -> (Vec<Finding>, i64, String, Vec<ScoreItem>) {
     let mut findings = vec![];
     let has_source = files.iter().any(|file| file.category == "source");
     let has_tests = files.iter().any(|file| file.category == "test");
     let has_docs = files.iter().any(|file| file.category == "documentation");
-    let has_api = files.iter().any(|file| {
-        file.risk_signals
-            .iter()
-            .any(|signal| signal == "api_surface")
-    });
+    let has_api = symbols.iter().any(|symbol| symbol.kind == "route")
+        || files.iter().any(|file| {
+            file.risk_signals
+                .iter()
+                .any(|signal| signal == "api_surface")
+        });
     let has_contract = files.iter().any(|file| {
         let value = file.path.to_lowercase();
         value.contains("openapi") || value.contains("swagger")
@@ -135,14 +140,24 @@ pub fn evaluate(files: &[ChangedFile], diff: &str) -> (Vec<Finding>, i64, String
         );
     }
     if has_api && !has_contract {
-        let file = files
-            .iter()
-            .find(|file| {
-                file.risk_signals
-                    .iter()
-                    .any(|signal| signal == "api_surface")
+        let route = symbols.iter().find(|symbol| symbol.kind == "route");
+        let api_file = files.iter().find(|file| {
+            file.risk_signals
+                .iter()
+                .any(|signal| signal == "api_surface")
+        });
+        let evidence = route
+            .map(|symbol| {
+                format!(
+                    "Changed route: {} at {}:{}",
+                    symbol.name, symbol.file_path, symbol.start_line
+                )
             })
-            .unwrap();
+            .or_else(|| api_file.map(|file| format!("API-related file changed: {}", file.path)))
+            .unwrap_or_else(|| "API surface changed.".into());
+        let file_path = route
+            .map(|symbol| symbol.file_path.clone())
+            .or_else(|| api_file.map(|file| file.path.clone()));
         push(
             &mut findings,
             "api_without_contract",
@@ -150,9 +165,9 @@ pub fn evaluate(files: &[ChangedFile], diff: &str) -> (Vec<Finding>, i64, String
             "api",
             "medium",
             "Routes or controllers changed without an OpenAPI or Swagger update.",
-            &format!("API-related file changed: {}", file.path),
+            &evidence,
             "Update the API contract or confirm this is an internal-only change.",
-            Some(file.path.clone()),
+            file_path,
             -10,
         );
     }
@@ -228,7 +243,7 @@ mod tests {
             category: "source".into(),
             risk_signals: vec![],
         }];
-        let (findings, score, verdict, _) = evaluate(&files, "");
+        let (findings, score, verdict, _) = evaluate(&files, &[], "");
         assert_eq!(findings[0].rule_id, "source_without_tests");
         assert_eq!(score, 80);
         assert_eq!(verdict, "ready");

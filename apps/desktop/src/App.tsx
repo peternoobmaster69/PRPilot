@@ -238,7 +238,7 @@ function Overview({ analysis, onNavigate }: { analysis: AnalysisResult; onNaviga
         <Verdict score={analysis.readinessScore} verdict={analysis.verdict} />
       </section>
       <div className="metrics">
-        <Metric icon={FileCode2} label="Changed files" value={analysis.changedFiles.length} detail={`+${analysis.additions} −${analysis.deletions}`} />
+        <Metric icon={FileCode2} label="Changed files" value={analysis.changedFiles.length} detail={`${analysis.changedSymbols.length} symbols`} />
         <Metric icon={ShieldAlert} label="Findings" value={analysis.findings.length} detail={`${blockers.length} high priority`} tone={blockers.length ? "danger" : "good"} />
         <Metric icon={TestTube2} label="Tests run" value={analysis.testRuns.length} detail={`${analysis.suggestedTests.length} suggested`} />
         <Metric icon={GitBranch} label="Commits" value={analysis.commits.length} detail={`${analysis.repository.ahead} ahead`} />
@@ -255,6 +255,25 @@ function Overview({ analysis, onNavigate }: { analysis: AnalysisResult; onNaviga
           </div>
         </Panel>
       </div>
+      <Panel title="Changed symbols" subtitle={`${analysis.changedSymbols.length} declarations, routes, and tests overlap changed lines`}>
+        {analysis.changedSymbols.length === 0 ? (
+          <EmptyLine text="No JavaScript or TypeScript symbols overlapped changed lines." />
+        ) : (
+          <div className="symbol-list">
+            {analysis.changedSymbols.slice(0, 16).map((symbol, index) => (
+              <div className="symbol-row" key={`${symbol.filePath}-${symbol.startLine}-${symbol.kind}-${index}`}>
+                <span className={`symbol-kind ${symbol.kind}`}>{symbol.kind}</span>
+                <span>
+                  <strong>{symbol.name}</strong>
+                  <small>{symbol.filePath}:{symbol.startLine}{symbol.endLine !== symbol.startLine ? `–${symbol.endLine}` : ""}</small>
+                </span>
+                {symbol.exported && <em>exported</em>}
+              </div>
+            ))}
+            {analysis.changedSymbols.length > 16 && <div className="more-row">+ {analysis.changedSymbols.length - 16} more symbols</div>}
+          </div>
+        )}
+      </Panel>
       <Panel title="Changed files" subtitle={`${analysis.changedFiles.length} files across ${categoryCounts.length} categories`}>
         <div className="category-pills">{categoryCounts.map(([name, count]) => <span key={name}>{name}<b>{count}</b></span>)}</div>
         <div className="file-list">

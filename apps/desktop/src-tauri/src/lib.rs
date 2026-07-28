@@ -3,6 +3,8 @@ mod code_parser;
 mod db;
 mod git_analyzer;
 mod github_client;
+#[cfg(test)]
+mod integration_tests;
 mod pr_composer;
 mod rule_engine;
 mod security;
@@ -82,7 +84,7 @@ fn build_and_save_analysis(
     let changed_symbols = code_parser::analyze(&repository, &files)?;
     let diff = git_analyzer::compact_diff(&repository, 80_000)?;
     let (findings, readiness_score, verdict, score_breakdown) =
-        rule_engine::evaluate(&files, &diff);
+        rule_engine::evaluate(&files, &changed_symbols, &diff);
     let additions = files.iter().map(|file| file.additions).sum();
     let deletions = files.iter().map(|file| file.deletions).sum();
     let now = chrono::Utc::now().to_rfc3339();

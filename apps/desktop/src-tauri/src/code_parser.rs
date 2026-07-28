@@ -145,7 +145,9 @@ fn call_symbol(node: Node<'_>, source: &[u8]) -> Option<(String, String)> {
     let function = node.child_by_field_name("function")?;
     let callee = node_text(function, source)?.replace(' ', "");
     let arguments = node.child_by_field_name("arguments")?;
-    let first_argument = arguments.named_child(0).and_then(|child| node_text(child, source));
+    let first_argument = arguments
+        .named_child(0)
+        .and_then(|child| node_text(child, source));
 
     if let Some(method) = ["get", "post", "put", "patch", "delete", "options", "head"]
         .iter()
@@ -160,7 +162,9 @@ fn call_symbol(node: Node<'_>, source: &[u8]) -> Option<(String, String)> {
     let test_kind = if callee == "describe" || callee.starts_with("describe.") {
         Some("suite")
     } else if ["it", "test"].iter().any(|name| {
-        callee == *name || callee.starts_with(&format!("{name}.")) || callee.ends_with(&format!(".{name}"))
+        callee == *name
+            || callee.starts_with(&format!("{name}."))
+            || callee.ends_with(&format!(".{name}"))
     }) {
         Some("test")
     } else {
@@ -217,7 +221,14 @@ fn changed_line_ranges(
     let range = format!("{}...HEAD", repository.base_branch);
     let output = git_analyzer::git(
         Path::new(&repository.path),
-        &["diff", "--unified=0", "--no-ext-diff", &range, "--", file_path],
+        &[
+            "diff",
+            "--unified=0",
+            "--no-ext-diff",
+            &range,
+            "--",
+            file_path,
+        ],
     )?;
     parse_hunk_ranges(&output)
 }
@@ -322,20 +333,28 @@ describe("accounts", () => {
             &[LineRange { start: 1, end: 6 }],
         )
         .unwrap();
-        assert!(symbols.iter().any(|symbol| symbol.name == "Account" && symbol.kind == "function"));
-        assert!(symbols.iter().any(|symbol| symbol.name == "POST /accounts" && symbol.kind == "route"));
-        assert!(symbols.iter().any(|symbol| symbol.name == "creates an account" && symbol.kind == "test"));
+        assert!(symbols
+            .iter()
+            .any(|symbol| symbol.name == "Account" && symbol.kind == "function"));
+        assert!(symbols
+            .iter()
+            .any(|symbol| symbol.name == "POST /accounts" && symbol.kind == "route"));
+        assert!(symbols
+            .iter()
+            .any(|symbol| symbol.name == "creates an account" && symbol.kind == "test"));
     }
 
     #[test]
     fn parses_zero_context_hunk_ranges() {
-        let ranges = parse_hunk_ranges(
-            "@@ -1,0 +2,3 @@\n+one\n+two\n+three\n@@ -9 +12 @@\n-old\n+new",
-        )
-        .unwrap();
+        let ranges =
+            parse_hunk_ranges("@@ -1,0 +2,3 @@\n+one\n+two\n+three\n@@ -9 +12 @@\n-old\n+new")
+                .unwrap();
         assert_eq!(
             ranges,
-            vec![LineRange { start: 2, end: 4 }, LineRange { start: 12, end: 12 }]
+            vec![
+                LineRange { start: 2, end: 4 },
+                LineRange { start: 12, end: 12 }
+            ]
         );
     }
 }

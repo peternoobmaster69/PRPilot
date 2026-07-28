@@ -30,6 +30,15 @@ export interface CommitInfo {
   author: string;
 }
 
+export interface ChangedSymbol {
+  filePath: string;
+  name: string;
+  kind: "function" | "class" | "method" | "interface" | "type" | "enum" | "route" | "suite" | "test";
+  startLine: number;
+  endLine: number;
+  exported: boolean;
+}
+
 export interface Finding {
   id: string;
   ruleId: string;
@@ -82,6 +91,7 @@ export interface AnalysisResult {
   additions: number;
   deletions: number;
   changedFiles: ChangedFile[];
+  changedSymbols: ChangedSymbol[];
   commits: CommitInfo[];
   findings: Finding[];
   scoreBreakdown: ScoreItem[];

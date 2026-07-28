@@ -34,12 +34,26 @@ pub fn enhance_draft(
             })
         })
         .collect();
+    let symbols: Vec<Value> = analysis
+        .changed_symbols
+        .iter()
+        .map(|symbol| {
+            json!({
+                "file": symbol.file_path,
+                "name": symbol.name,
+                "kind": symbol.kind,
+                "lines": [symbol.start_line, symbol.end_line],
+                "exported": symbol.exported,
+            })
+        })
+        .collect();
     let context = json!({
         "repository": analysis.repository.name,
         "base_branch": analysis.repository.base_branch,
         "current_branch": analysis.repository.current_branch,
         "readiness_score": analysis.readiness_score,
         "changed_files": files,
+        "changed_symbols": symbols,
         "deterministic_findings": findings,
         "commits": analysis.commits,
         "selected_redacted_diff": include_diff,

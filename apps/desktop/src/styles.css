@@ -136,6 +136,15 @@ code, pre { font-family: "Cascadia Code", "Consolas", monospace; }
 .file-row em { text-align: right; font-size: 9px; font-style: normal; }
 .added { color: #84d66c; }.deleted { color: #e47878; }
 .more-row { padding: 12px; color: var(--muted); text-align: center; font-size: 9px; }
+.symbol-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; padding-top: 3px; }
+.symbol-row { min-height: 54px; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; border-bottom: 1px solid #22272e; }
+.symbol-row > span:nth-child(2) { min-width: 0; display: grid; }
+.symbol-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "Cascadia Code", "Consolas", monospace; font-size: 10px; font-weight: 500; }
+.symbol-row small { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 8px; }
+.symbol-row em { padding: 3px 5px; border-radius: 4px; color: var(--accent); background: var(--accent-dark); font-size: 7px; font-style: normal; text-transform: uppercase; }
+.symbol-kind { width: fit-content; min-width: 50px; padding: 4px 6px; border-radius: 5px; color: #94bdff; background: #19263a; font-size: 7px; font-weight: 700; text-align: center; text-transform: uppercase; }
+.symbol-kind.route { color: #ffca7a; background: #2b2215; }
+.symbol-kind.test, .symbol-kind.suite { color: var(--accent); background: var(--accent-dark); }
 .filters { display: flex; gap: 6px; margin-bottom: 13px; }
 .filters button, .draft-tabs button { padding: 7px 11px; border: 1px solid var(--border); border-radius: 6px; background: #14181d; color: var(--muted); font-size: 9px; text-transform: capitalize; cursor: pointer; }
 .filters button.active, .draft-tabs button.active { border-color: #4e6326; color: var(--accent); background: var(--accent-dark); }
@@ -214,4 +223,5 @@ input:focus, textarea:focus { border-color: #597326; outline: 0; box-shadow: 0 0
   .sidebar nav button em { position: absolute; margin: -22px 0 0 26px; }
   .privacy-note { justify-content: center; }
   .metrics { grid-template-columns: repeat(2, 1fr); }
+  .symbol-list { grid-template-columns: 1fr; }
 }

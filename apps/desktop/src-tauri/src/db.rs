@@ -44,6 +44,17 @@ pub fn connect(path: &Path) -> Result<Connection, String> {
               risk_signals TEXT,
               FOREIGN KEY (analysis_run_id) REFERENCES analysis_runs(id) ON DELETE CASCADE
             );
+            CREATE TABLE IF NOT EXISTS changed_symbols (
+              id TEXT PRIMARY KEY,
+              analysis_run_id TEXT NOT NULL,
+              file_path TEXT NOT NULL,
+              name TEXT NOT NULL,
+              kind TEXT NOT NULL,
+              start_line INTEGER NOT NULL,
+              end_line INTEGER NOT NULL,
+              exported INTEGER NOT NULL,
+              FOREIGN KEY (analysis_run_id) REFERENCES analysis_runs(id) ON DELETE CASCADE
+            );
             CREATE TABLE IF NOT EXISTS findings (
               id TEXT PRIMARY KEY,
               analysis_run_id TEXT NOT NULL,
@@ -137,6 +148,25 @@ pub fn save_analysis(connection: &mut Connection, analysis: &AnalysisResult) -> 
                     file.deletions,
                     file.category,
                     serde_json::to_string(&file.risk_signals).map_err(json_error)?
+                ],
+            )
+            .map_err(db_error)?;
+    }
+    for symbol in &analysis.changed_symbols {
+        transaction
+            .execute(
+                r#"INSERT INTO changed_symbols
+                   (id,analysis_run_id,file_path,name,kind,start_line,end_line,exported)
+                   VALUES (?1,?2,?3,?4,?5,?6,?7,?8)"#,
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    analysis.id,
+                    symbol.file_path,
+                    symbol.name,
+                    symbol.kind,
+                    symbol.start_line as i64,
+                    symbol.end_line as i64,
+                    symbol.exported
                 ],
             )
             .map_err(db_error)?;

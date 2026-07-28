@@ -9,11 +9,13 @@ It reads Git data locally, classifies changed files, reports deterministic risks
 - Select and validate a local Git repository.
 - Detect current/base branches, ahead/behind state, dirty state, origin, commits, and changed-file statistics.
 - Classify source, test, config, dependency, documentation, migration, and CI files.
+- Parse JavaScript, JSX, TypeScript, and TSX with Tree-sitter and report only declarations, routes, suites, and tests that overlap changed diff lines.
 - Detect missing tests, authentication-sensitive changes, unsafe local-storage signals, undocumented environment/API changes, dependency changes, migrations, and CI changes.
 - Display evidence, recommendations, and the complete readiness-score breakdown.
 - Detect `npm`, `pnpm`, or `yarn` scripts from `package.json`.
 - Confirm every command before execution, capture output/exit status/duration, and support cancellation.
 - Persist repositories, analyses, files, findings, test runs, settings, and drafts in local SQLite.
+- Persist code-aware changed-symbol evidence and include it in the dashboard, risk findings, local/AI PR drafts, and reviewer context.
 - Generate and edit a local Markdown PR draft, copy it, or create a GitHub draft PR.
 - Validate that a branch already exists on origin; PRPilot never pushes code.
 - Store GitHub/OpenAI credentials in OS-backed secure storage rather than SQLite.

@@ -209,6 +209,8 @@ fn ref_exists(root: &Path, reference: &str) -> bool {
     Command::new("git")
         .current_dir(root)
         .args(["rev-parse", "--verify", "--quiet", reference])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .status()
         .map(|status| status.success())
         .unwrap_or(false)
