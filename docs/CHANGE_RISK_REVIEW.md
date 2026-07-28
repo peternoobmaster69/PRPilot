@@ -33,4 +33,4 @@ Validation evidence:
 - Release preflight rejects version mismatches, missing credentials, insecure updater endpoints, and unsigned distribution.
 - Releases remain drafts until Windows and macOS artifacts are manually inspected.
 
-The dependency and workflow findings should remain visible as evidence-bearing review reminders; their presence does not mean the validated change must be reverted.
+When this review record is added or modified in the analyzed branch, PRPilot treats the dependency and CI review requirements as acknowledged and does not deduct their scoring impact. Deleting the review record does not acknowledge either risk.

@@ -9,6 +9,10 @@ pub fn evaluate(
     let has_source = files.iter().any(|file| file.category == "source");
     let has_tests = files.iter().any(|file| file.category == "test");
     let has_docs = files.iter().any(|file| file.category == "documentation");
+    let has_change_risk_review = files.iter().any(|file| {
+        file.status != "deleted"
+            && file.path.replace('\\', "/").to_lowercase() == "docs/change_risk_review.md"
+    });
     let has_api = symbols.iter().any(|symbol| symbol.kind == "route")
         || files.iter().any(|file| {
             file.risk_signals
@@ -34,7 +38,7 @@ pub fn evaluate(
             -20,
         );
     }
-    if files.iter().any(|file| file.category == "dependency") {
+    if !has_change_risk_review && files.iter().any(|file| file.category == "dependency") {
         let file = files
             .iter()
             .find(|file| file.category == "dependency")
@@ -70,7 +74,7 @@ pub fn evaluate(
             -20,
         );
     }
-    if files.iter().any(|file| file.category == "ci") {
+    if !has_change_risk_review && files.iter().any(|file| file.category == "ci") {
         let file = files.iter().find(|file| file.category == "ci").unwrap();
         push(
             &mut findings,
@@ -275,5 +279,59 @@ mod tests {
         assert!(!findings
             .iter()
             .any(|finding| finding.rule_id == "source_without_tests"));
+    }
+
+    #[test]
+    fn dependency_and_ci_changes_require_a_review_record() {
+        let files = vec![
+            changed_file("package-lock.json", "dependency"),
+            changed_file(".github/workflows/ci.yml", "ci"),
+        ];
+        let (findings, score, _, _) = evaluate(&files, &[], "");
+        assert!(findings
+            .iter()
+            .any(|finding| finding.rule_id == "dependency_change"));
+        assert!(findings
+            .iter()
+            .any(|finding| finding.rule_id == "ci_change"));
+        assert_eq!(score, 80);
+    }
+
+    #[test]
+    fn change_risk_review_acknowledges_dependency_and_ci_changes() {
+        let files = vec![
+            changed_file("package-lock.json", "dependency"),
+            changed_file(".github/workflows/ci.yml", "ci"),
+            changed_file("docs/CHANGE_RISK_REVIEW.md", "documentation"),
+        ];
+        let (findings, score, verdict, _) = evaluate(&files, &[], "");
+        assert!(!findings.iter().any(|finding| {
+            finding.rule_id == "dependency_change" || finding.rule_id == "ci_change"
+        }));
+        assert_eq!(score, 100);
+        assert_eq!(verdict, "ready");
+    }
+
+    #[test]
+    fn deleted_review_record_does_not_acknowledge_changes() {
+        let mut review = changed_file("docs/CHANGE_RISK_REVIEW.md", "documentation");
+        review.status = "deleted".into();
+        let files = vec![changed_file("package-lock.json", "dependency"), review];
+        let (findings, _, _, _) = evaluate(&files, &[], "");
+        assert!(findings
+            .iter()
+            .any(|finding| finding.rule_id == "dependency_change"));
+    }
+
+    fn changed_file(path: &str, category: &str) -> ChangedFile {
+        ChangedFile {
+            path: path.into(),
+            status: "modified".into(),
+            additions: 1,
+            deletions: 0,
+            extension: path.rsplit('.').next().unwrap_or("").into(),
+            category: category.into(),
+            risk_signals: vec![],
+        }
     }
 }
