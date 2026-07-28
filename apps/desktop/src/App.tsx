@@ -1014,7 +1014,7 @@ function SettingsScreen({ showNotice, onAiEnabledChange }: {
     <div>
       <section className="page-heading"><div><p className="eyebrow">LOCAL PREFERENCES</p><h1>Settings</h1><p>Credentials use OS secure storage and are never written to the local analysis database.</p></div><button className="primary" onClick={save} disabled={saving || !api.isTauriRuntime()}><Save size={16} />{saving ? "Saving…" : "Save settings"}</button></section>
       {status && <div className={`settings-status ${status.kind}`} role="status">{status.message}</div>}
-      <Panel title="GitHub" subtitle="Required only when creating a pull request">
+      <Panel title="GitHub" subtitle="Used to verify repositories, push approved branches, and create pull requests">
         <div className="settings-form">
           <label>Personal access token<span className={`connection ${settings.githubTokenConfigured ? "connected" : ""}`}>{settings.githubTokenConfigured ? "Configured" : "Not configured"}</span><input type="password" value={githubToken} onChange={(event) => setGithubToken(event.target.value)} placeholder={settings.githubTokenConfigured ? "Enter a new token to replace it" : "github_pat_…"} autoComplete="off" /></label>
           <p>Use a fine-grained token with pull-request write access to the selected repository.</p>
