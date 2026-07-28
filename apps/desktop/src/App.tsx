@@ -1,0 +1,519 @@
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  Code2,
+  Copy,
+  FileCode2,
+  FileText,
+  FlaskConical,
+  FolderGit2,
+  Gauge,
+  GitBranch,
+  Github,
+  LoaderCircle,
+  Play,
+  RotateCcw,
+  Save,
+  Settings,
+  ShieldAlert,
+  Sparkles,
+  Square,
+  TestTube2,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import * as api from "./lib/api";
+import type {
+  AnalysisResult,
+  AppSettings,
+  Finding,
+  PullRequestDraft,
+  RepositoryInfo,
+  Screen,
+  Severity,
+} from "./types";
+
+const navigation: Array<{ id: Screen; label: string; icon: typeof Gauge }> = [
+  { id: "overview", label: "Overview", icon: Gauge },
+  { id: "risks", label: "Risks", icon: ShieldAlert },
+  { id: "tests", label: "Tests", icon: FlaskConical },
+  { id: "draft", label: "PR Draft", icon: FileText },
+  { id: "settings", label: "Settings", icon: Settings },
+];
+
+const defaultSettings: AppSettings = {
+  aiEnabled: false,
+  aiEndpoint: "https://api.openai.com/v1",
+  aiModel: "gpt-5.6-terra",
+  githubTokenConfigured: false,
+  aiKeyConfigured: false,
+  shareDiffHunks: false,
+};
+
+const verdictLabel = {
+  ready: "Ready",
+  ready_with_notes: "Ready with notes",
+  risky: "Risky",
+  not_ready: "Not ready",
+};
+
+function App() {
+  const [screen, setScreen] = useState<Screen>("overview");
+  const [repo, setRepo] = useState<RepositoryInfo | null>(null);
+  const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
+  const [busy, setBusy] = useState<"loading" | "selecting" | "analyzing" | null>("loading");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    api
+      .loadLatestAnalysis()
+      .then((result) => {
+        if (result) {
+          setAnalysis(result);
+          setRepo(result.repository);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => setBusy(null));
+  }, []);
+
+  const showNotice = (message: string) => {
+    setNotice(message);
+    window.setTimeout(() => setNotice(""), 2800);
+  };
+
+  const selectRepo = async () => {
+    setError("");
+    setBusy("selecting");
+    try {
+      const selected = await api.chooseRepository();
+      if (selected) {
+        setRepo(selected);
+        setAnalysis(null);
+      }
+    } catch (caught) {
+      setError(toMessage(caught));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const analyze = async () => {
+    if (!repo) return;
+    setBusy("analyzing");
+    setError("");
+    try {
+      const result = await api.analyzeBranch(repo.id, repo.baseBranch);
+      setAnalysis(result);
+      setRepo(result.repository);
+      setScreen("overview");
+      showNotice("Branch analysis complete");
+    } catch (caught) {
+      setError(toMessage(caught));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark"><GitBranch size={19} /></span>
+          <span><strong>PRPilot</strong><small>PR preflight</small></span>
+        </div>
+        <nav>
+          {navigation.map(({ id, label, icon: Icon }) => (
+            <button key={id} className={screen === id ? "active" : ""} onClick={() => setScreen(id)}>
+              <Icon size={18} /><span>{label}</span>
+              {id === "risks" && analysis && analysis.findings.length > 0 && (
+                <em>{analysis.findings.length}</em>
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="privacy-note">
+          <ShieldAlert size={16} />
+          <span><strong>Local-first</strong>Your code stays on this device unless you enable AI.</span>
+        </div>
+        <div className="version">PRPilot 0.1.0</div>
+      </aside>
+
+      <main className="workspace">
+        <header className="topbar">
+          <button className="repo-button" onClick={selectRepo} disabled={Boolean(busy)}>
+            <FolderGit2 size={19} />
+            <span>
+              <strong>{repo?.name ?? "Select repository"}</strong>
+              <small>{repo?.path ?? "Choose a local Git folder"}</small>
+            </span>
+            <ChevronRight size={16} />
+          </button>
+          {repo && (
+            <div className="branch-chip">
+              <GitBranch size={16} />
+              <span><strong>{repo.currentBranch}</strong><small>{repo.ahead} ahead · {repo.behind} behind {repo.baseBranch}</small></span>
+              {repo.hasUncommittedChanges && <i title="Uncommitted changes" />}
+            </div>
+          )}
+          <button className="primary" onClick={analyze} disabled={!repo || Boolean(busy)}>
+            {busy === "analyzing" ? <LoaderCircle className="spin" size={17} /> : <Sparkles size={17} />}
+            {busy === "analyzing" ? "Analyzing…" : analysis ? "Re-analyze" : "Analyze branch"}
+          </button>
+        </header>
+
+        {error && <div className="banner error"><AlertTriangle size={17} /><span>{error}</span><button onClick={() => setError("")}><X size={16} /></button></div>}
+        {notice && <div className="toast"><Check size={16} />{notice}</div>}
+
+        <div className="page">
+          {busy === "loading" ? (
+            <CenteredMessage icon={LoaderCircle} title="Loading workspace" detail="Restoring your latest local analysis…" spinning />
+          ) : screen === "settings" ? (
+            <SettingsScreen showNotice={showNotice} />
+          ) : !analysis ? (
+            <Welcome onSelect={selectRepo} onAnalyze={analyze} repo={repo} busy={busy} />
+          ) : (
+            <>
+              {screen === "overview" && <Overview analysis={analysis} onNavigate={setScreen} />}
+              {screen === "risks" && <Risks analysis={analysis} />}
+              {screen === "tests" && <Tests analysis={analysis} onChange={setAnalysis} showNotice={showNotice} />}
+              {screen === "draft" && <Draft analysis={analysis} onChange={setAnalysis} showNotice={showNotice} />}
+            </>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function Welcome({ onSelect, onAnalyze, repo, busy }: {
+  onSelect: () => void;
+  onAnalyze: () => void;
+  repo: RepositoryInfo | null;
+  busy: string | null;
+}) {
+  return (
+    <section className="welcome">
+      <div className="welcome-icon"><GitBranch size={32} /></div>
+      <p className="eyebrow">LOCAL PR PREFLIGHT</p>
+      <h1>Catch PR problems before your reviewer does.</h1>
+      <p>Inspect the current branch, find explainable risks, run the right tests, and assemble a reviewer-ready pull request.</p>
+      <div className="welcome-actions">
+        {!repo ? (
+          <button className="primary large" onClick={onSelect} disabled={Boolean(busy)}>
+            <FolderGit2 size={19} />{busy === "selecting" ? "Opening…" : "Choose a repository"}
+          </button>
+        ) : (
+          <button className="primary large" onClick={onAnalyze} disabled={Boolean(busy)}>
+            <Sparkles size={19} />Analyze {repo.currentBranch}
+          </button>
+        )}
+      </div>
+      <div className="steps">
+        <span><b>1</b>Select a Git repository</span>
+        <span><b>2</b>Analyze branch changes</span>
+        <span><b>3</b>Run tests & draft PR</span>
+      </div>
+    </section>
+  );
+}
+
+function Overview({ analysis, onNavigate }: { analysis: AnalysisResult; onNavigate: (screen: Screen) => void }) {
+  const blockers = analysis.findings.filter((item) => item.severity === "blocking" || item.severity === "high");
+  const categoryCounts = useMemo(
+    () => Object.entries(analysis.changedFiles.reduce<Record<string, number>>((all, file) => {
+      all[file.category] = (all[file.category] ?? 0) + 1;
+      return all;
+    }, {})),
+    [analysis.changedFiles],
+  );
+
+  return (
+    <div className="dashboard">
+      <section className="page-heading">
+        <div><p className="eyebrow">BRANCH ANALYSIS</p><h1>{analysis.repository.currentBranch}</h1><p>Compared with {analysis.repository.baseBranch} · analyzed {formatDate(analysis.createdAt)}</p></div>
+        <Verdict score={analysis.readinessScore} verdict={analysis.verdict} />
+      </section>
+      <div className="metrics">
+        <Metric icon={FileCode2} label="Changed files" value={analysis.changedFiles.length} detail={`+${analysis.additions} −${analysis.deletions}`} />
+        <Metric icon={ShieldAlert} label="Findings" value={analysis.findings.length} detail={`${blockers.length} high priority`} tone={blockers.length ? "danger" : "good"} />
+        <Metric icon={TestTube2} label="Tests run" value={analysis.testRuns.length} detail={`${analysis.suggestedTests.length} suggested`} />
+        <Metric icon={GitBranch} label="Commits" value={analysis.commits.length} detail={`${analysis.repository.ahead} ahead`} />
+      </div>
+      <div className="two-column">
+        <Panel title="Top findings" action={<button className="text-button" onClick={() => onNavigate("risks")}>View all <ArrowUpRight size={14} /></button>}>
+          {analysis.findings.length === 0 ? <EmptyLine text="No deterministic risks found." /> : analysis.findings.slice(0, 4).map((finding) => <FindingRow key={finding.id} finding={finding} />)}
+        </Panel>
+        <Panel title="Score breakdown">
+          <div className="score-list">
+            <div><span>Starting score</span><strong>100</strong></div>
+            {analysis.scoreBreakdown.map((item, index) => <div key={`${item.label}-${index}`}><span>{item.label}</span><strong className="negative">{item.impact}</strong></div>)}
+            <div className="score-total"><span>Readiness score</span><strong>{analysis.readinessScore}</strong></div>
+          </div>
+        </Panel>
+      </div>
+      <Panel title="Changed files" subtitle={`${analysis.changedFiles.length} files across ${categoryCounts.length} categories`}>
+        <div className="category-pills">{categoryCounts.map(([name, count]) => <span key={name}>{name}<b>{count}</b></span>)}</div>
+        <div className="file-list">
+          {analysis.changedFiles.slice(0, 14).map((file) => (
+            <div className="file-row" key={file.path}>
+              <Code2 size={16} /><span><strong>{file.path}</strong><small>{file.category} · {file.status}</small></span>
+              <em className="added">+{file.additions}</em><em className="deleted">−{file.deletions}</em>
+            </div>
+          ))}
+          {analysis.changedFiles.length > 14 && <div className="more-row">+ {analysis.changedFiles.length - 14} more files</div>}
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function Risks({ analysis }: { analysis: AnalysisResult }) {
+  const [filter, setFilter] = useState<Severity | "all">("all");
+  const findings = filter === "all" ? analysis.findings : analysis.findings.filter((item) => item.severity === filter);
+  return (
+    <div>
+      <section className="page-heading">
+        <div><p className="eyebrow">DETERMINISTIC RULES</p><h1>Risks & recommendations</h1><p>Every finding is backed by local evidence and an explainable scoring impact.</p></div>
+        <Verdict score={analysis.readinessScore} verdict={analysis.verdict} compact />
+      </section>
+      <div className="filters">
+        {(["all", "blocking", "high", "medium", "low"] as const).map((item) => (
+          <button key={item} className={filter === item ? "active" : ""} onClick={() => setFilter(item)}>{item.replace("_", " ")}</button>
+        ))}
+      </div>
+      <div className="finding-cards">
+        {findings.length === 0 ? <Panel title="All clear"><EmptyLine text="No findings match this filter." /></Panel> : findings.map((finding) => (
+          <article className="finding-card" key={finding.id}>
+            <div className={`severity-icon ${finding.severity}`}><AlertTriangle size={19} /></div>
+            <div className="finding-body">
+              <div className="finding-title"><span className={`severity ${finding.severity}`}>{finding.severity}</span><span>{finding.category}</span><em>{finding.scoreImpact} points</em></div>
+              <h2>{finding.title}</h2>
+              <p>{finding.message}</p>
+              <dl><div><dt>Evidence</dt><dd>{finding.evidence}</dd></div><div><dt>Recommended action</dt><dd>{finding.recommendation}</dd></div></dl>
+              {finding.filePath && <code>{finding.filePath}</code>}
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Tests({ analysis, onChange, showNotice }: {
+  analysis: AnalysisResult;
+  onChange: (result: AnalysisResult) => void;
+  showNotice: (message: string) => void;
+}) {
+  const [running, setRunning] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const execute = async (command: string) => {
+    if (!window.confirm(`Run this command inside ${analysis.repository.path}?\n\n${command}`)) return;
+    setRunning(command);
+    try {
+      const result = await api.runTest(analysis.id, command);
+      onChange({ ...analysis, testRuns: [result, ...analysis.testRuns] });
+      showNotice(result.status === "passed" ? "Command passed" : `Command ${result.status}`);
+    } catch (caught) {
+      window.alert(toMessage(caught));
+    } finally {
+      setRunning("");
+    }
+  };
+  return (
+    <div>
+      <section className="page-heading"><div><p className="eyebrow">EXPLICIT EXECUTION</p><h1>Test commands</h1><p>Commands are detected from repository metadata. Nothing runs without your confirmation.</p></div></section>
+      <Panel title="Suggested commands" subtitle={`${analysis.suggestedTests.length} detected from package scripts`}>
+        <div className="command-list">
+          {analysis.suggestedTests.length === 0 ? <EmptyLine text="No supported test scripts were detected." /> : analysis.suggestedTests.map((item) => (
+            <div className="command-row" key={item.command}>
+              <span className="command-icon"><Play size={16} /></span>
+              <span><code>{item.command}</code><small>{item.label} · {item.source}</small></span>
+              <button className="secondary" disabled={Boolean(running)} onClick={() => execute(item.command)}>
+                {running === item.command ? <LoaderCircle className="spin" size={15} /> : <Play size={15} />}
+                {running === item.command ? "Running" : "Run"}
+              </button>
+            </div>
+          ))}
+        </div>
+        {running && <button className="danger-button" onClick={() => api.cancelTest()}><Square size={13} />Cancel running command</button>}
+      </Panel>
+      <Panel title="Run history" subtitle="Stored locally with this analysis">
+        <div className="history-list">
+          {analysis.testRuns.length === 0 ? <EmptyLine text="No commands have been run for this analysis." /> : analysis.testRuns.map((run) => (
+            <div className="history-item" key={run.id}>
+              <button onClick={() => setExpanded(expanded === run.id ? null : run.id)}>
+                <span className={`status-dot ${run.status}`}>{run.status === "passed" ? <Check size={13} /> : <X size={13} />}</span>
+                <span><code>{run.command}</code><small>{run.status} · {(run.durationMs / 1000).toFixed(1)}s · {formatDate(run.createdAt)}</small></span>
+                <ChevronRight size={16} className={expanded === run.id ? "rotated" : ""} />
+              </button>
+              {expanded === run.id && <pre>{[run.stdout, run.stderr].filter(Boolean).join("\n") || "No output captured."}</pre>}
+            </div>
+          ))}
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function Draft({ analysis, onChange, showNotice }: {
+  analysis: AnalysisResult;
+  onChange: (result: AnalysisResult) => void;
+  showNotice: (message: string) => void;
+}) {
+  const [draft, setDraft] = useState<PullRequestDraft>(analysis.draft);
+  const [saving, setSaving] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [creating, setCreating] = useState(false);
+  useEffect(() => setDraft(analysis.draft), [analysis.draft]);
+
+  const persist = async () => {
+    setSaving(true);
+    try {
+      const saved = await api.saveDraft(analysis.id, draft.title, draft.body);
+      setDraft(saved);
+      onChange({ ...analysis, draft: saved });
+      showNotice("Draft saved locally");
+    } catch (caught) {
+      window.alert(toMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const regenerate = async () => {
+    if (!window.confirm("Replace the current draft with a newly generated local draft?")) return;
+    try {
+      const generated = await api.regenerateDraft(analysis.id);
+      setDraft(generated);
+      onChange({ ...analysis, draft: generated });
+      showNotice("Draft regenerated");
+    } catch (caught) {
+      window.alert(toMessage(caught));
+    }
+  };
+  const copy = async () => {
+    await navigator.clipboard.writeText(`# ${draft.title}\n\n${draft.body}`);
+    showNotice("PR draft copied");
+  };
+  const create = async () => {
+    if (!window.confirm("Create a draft pull request on GitHub? Your branch must already be pushed.")) return;
+    setCreating(true);
+    try {
+      const url = await api.createGithubPr({ analysisId: analysis.id, title: draft.title, body: draft.body, draft: true });
+      showNotice("GitHub draft PR created");
+      window.alert(`Pull request created:\n${url}`);
+    } catch (caught) {
+      window.alert(toMessage(caught));
+    } finally {
+      setCreating(false);
+    }
+  };
+  return (
+    <div>
+      <section className="page-heading">
+        <div><p className="eyebrow">REVIEWER-READY OUTPUT</p><h1>Pull request draft</h1><p>Edit the locally generated template, preview it, then copy or create a GitHub draft PR.</p></div>
+        <div className="heading-actions">
+          <button className="secondary" onClick={regenerate}><RotateCcw size={15} />Regenerate</button>
+          <button className="primary" onClick={persist} disabled={saving}><Save size={15} />{saving ? "Saving…" : "Save"}</button>
+        </div>
+      </section>
+      <div className="draft-tabs"><button className={!preview ? "active" : ""} onClick={() => setPreview(false)}>Edit</button><button className={preview ? "active" : ""} onClick={() => setPreview(true)}>Preview</button></div>
+      <Panel className="draft-panel">
+        {!preview ? (
+          <div className="draft-form">
+            <label>Title<input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
+            <label>Markdown body<textarea value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })} spellCheck /></label>
+          </div>
+        ) : (
+          <div className="markdown-preview"><h1>{draft.title}</h1><SimpleMarkdown value={draft.body} /></div>
+        )}
+      </Panel>
+      <div className="draft-actions">
+        <button className="secondary" onClick={copy}><Copy size={16} />Copy markdown</button>
+        <button className="github-button" onClick={create} disabled={creating}><Github size={17} />{creating ? "Creating…" : "Create draft PR"}<ArrowUpRight size={15} /></button>
+      </div>
+    </div>
+  );
+}
+
+function SettingsScreen({ showNotice }: { showNotice: (message: string) => void }) {
+  const [settings, setSettings] = useState(defaultSettings);
+  const [githubToken, setGithubToken] = useState("");
+  const [aiKey, setAiKey] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { api.getSettings().then(setSettings).catch(() => undefined); }, []);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const saved = await api.saveSettings(settings, githubToken || undefined, aiKey || undefined);
+      setSettings(saved);
+      setGithubToken("");
+      setAiKey("");
+      showNotice("Settings saved");
+    } catch (caught) {
+      window.alert(toMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div>
+      <section className="page-heading"><div><p className="eyebrow">LOCAL PREFERENCES</p><h1>Settings</h1><p>Credentials use OS secure storage and are never written to the local analysis database.</p></div><button className="primary" onClick={save} disabled={saving}><Save size={16} />{saving ? "Saving…" : "Save settings"}</button></section>
+      <Panel title="GitHub" subtitle="Required only when creating a pull request">
+        <div className="settings-form">
+          <label>Personal access token<span className={`connection ${settings.githubTokenConfigured ? "connected" : ""}`}>{settings.githubTokenConfigured ? "Configured" : "Not configured"}</span><input type="password" value={githubToken} onChange={(event) => setGithubToken(event.target.value)} placeholder={settings.githubTokenConfigured ? "Enter a new token to replace it" : "github_pat_…"} autoComplete="off" /></label>
+          <p>Use a fine-grained token with pull-request write access to the selected repository.</p>
+        </div>
+      </Panel>
+      <Panel title="AI assistance" subtitle="Optional; deterministic analysis and draft generation work without it">
+        <div className="settings-form">
+          <Toggle label="Enable AI-enhanced summaries" detail="Sends only the redacted context you approve." checked={settings.aiEnabled} onChange={(checked) => setSettings({ ...settings, aiEnabled: checked })} />
+          <Toggle label="Include selected diff hunks" detail="Off by default. Secret-like values are still redacted locally." checked={settings.shareDiffHunks} onChange={(checked) => setSettings({ ...settings, shareDiffHunks: checked })} />
+          <label>API endpoint<input value={settings.aiEndpoint} onChange={(event) => setSettings({ ...settings, aiEndpoint: event.target.value })} /></label>
+          <label>Model<input value={settings.aiModel} onChange={(event) => setSettings({ ...settings, aiModel: event.target.value })} /></label>
+          <label>API key<span className={`connection ${settings.aiKeyConfigured ? "connected" : ""}`}>{settings.aiKeyConfigured ? "Configured" : "Not configured"}</span><input type="password" value={aiKey} onChange={(event) => setAiKey(event.target.value)} placeholder={settings.aiKeyConfigured ? "Enter a new key to replace it" : "sk-…"} autoComplete="off" /></label>
+        </div>
+      </Panel>
+      <Panel title="Privacy boundaries">
+        <ul className="privacy-list"><li><Check size={15} />Full source files and environment values are never sent.</li><li><Check size={15} />Ignored files, generated output, and common secret patterns are excluded.</li><li><Check size={15} />Test execution always requires an explicit click and confirmation.</li><li><Check size={15} />PRPilot never pushes your branch.</li></ul>
+      </Panel>
+    </div>
+  );
+}
+
+function Metric({ icon: Icon, label, value, detail, tone = "" }: { icon: typeof Gauge; label: string; value: number; detail: string; tone?: string }) {
+  return <div className={`metric ${tone}`}><span><Icon size={18} /></span><div><small>{label}</small><strong>{value}</strong><em>{detail}</em></div></div>;
+}
+function Panel({ title, subtitle, action, children, className = "" }: { title?: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
+  return <section className={`panel ${className}`}>{title && <header><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{action}</header>}<div className="panel-content">{children}</div></section>;
+}
+function Verdict({ score, verdict, compact = false }: { score: number; verdict: AnalysisResult["verdict"]; compact?: boolean }) {
+  return <div className={`verdict ${verdict} ${compact ? "compact" : ""}`}><div className="score-ring" style={{ "--score": `${score * 3.6}deg` } as React.CSSProperties}><span>{score}</span></div><span><strong>{verdictLabel[verdict]}</strong><small>Readiness score</small></span></div>;
+}
+function FindingRow({ finding }: { finding: Finding }) {
+  return <div className="finding-row"><span className={`severity-icon ${finding.severity}`}><AlertTriangle size={16} /></span><span><strong>{finding.title}</strong><small>{finding.evidence}</small></span><em className={`severity ${finding.severity}`}>{finding.severity}</em></div>;
+}
+function EmptyLine({ text }: { text: string }) { return <div className="empty-line"><Check size={17} />{text}</div>; }
+function CenteredMessage({ icon: Icon, title, detail, spinning }: { icon: typeof LoaderCircle; title: string; detail: string; spinning?: boolean }) {
+  return <div className="centered"><Icon className={spinning ? "spin" : ""} size={28} /><h2>{title}</h2><p>{detail}</p></div>;
+}
+function Toggle({ label, detail, checked, onChange }: { label: string; detail: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  return <label className="toggle-row"><span><strong>{label}</strong><small>{detail}</small></span><input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /><i /></label>;
+}
+function SimpleMarkdown({ value }: { value: string }) {
+  return <div>{value.split("\n").map((line, index) => {
+    if (line.startsWith("## ")) return <h2 key={index}>{line.slice(3)}</h2>;
+    if (line.startsWith("### ")) return <h3 key={index}>{line.slice(4)}</h3>;
+    if (line.startsWith("- [x] ")) return <p className="checkline" key={index}><Check size={14} />{line.slice(6)}</p>;
+    if (line.startsWith("- [ ] ")) return <p className="checkline" key={index}><Square size={13} />{line.slice(6)}</p>;
+    if (line.startsWith("- ")) return <p className="bullet" key={index}>• {line.slice(2)}</p>;
+    return line ? <p key={index}>{line}</p> : <br key={index} />;
+  })}</div>;
+}
+function formatDate(value: string) { return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value)); }
+function toMessage(error: unknown) { return error instanceof Error ? error.message : String(error); }
+
+export default App;

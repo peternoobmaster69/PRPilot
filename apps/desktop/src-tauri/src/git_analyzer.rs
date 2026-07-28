@@ -1,0 +1,346 @@
+use crate::types::{ChangedFile, CommitInfo, RepositoryInfo};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+pub fn inspect_repository(
+    path: &Path,
+    preferred_base: Option<&str>,
+) -> Result<RepositoryInfo, String> {
+    if !path.exists() {
+        return Err(format!(
+            "The selected folder no longer exists: {}",
+            path.display()
+        ));
+    }
+    if !path.is_dir() {
+        return Err(format!(
+            "The selected path is not a folder: {}",
+            path.display()
+        ));
+    }
+    let root = git(path, &["rev-parse", "--show-toplevel"]).map_err(|error| {
+        if error.to_lowercase().contains("not a git repository") {
+            format!(
+                "'{}' is not a Git repository. Choose a folder containing a valid .git directory, or initialize this folder with `git init` first.",
+                path.display()
+            )
+        } else {
+            error
+        }
+    })?;
+    let root = PathBuf::from(root.trim())
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve repository path: {error}"))?;
+    let current_branch = git(&root, &["branch", "--show-current"])?;
+    let current_branch = current_branch.trim();
+    if current_branch.is_empty() {
+        return Err(
+            "Detached HEAD is not supported yet. Check out a branch before analyzing.".into(),
+        );
+    }
+    let base_branch = resolve_base(&root, preferred_base)?;
+    let (behind, ahead) = ahead_behind(&root, &base_branch)?;
+    let status = git(&root, &["status", "--porcelain=v1"])?;
+    let remote_url =
+        git_optional(&root, &["remote", "get-url", "origin"]).map(|value| value.trim().to_string());
+    let name = root
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("repository")
+        .to_string();
+    let path_string = root.to_string_lossy().to_string();
+    let id = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, path_string.as_bytes()).to_string();
+    Ok(RepositoryInfo {
+        id,
+        path: path_string,
+        name,
+        current_branch: current_branch.into(),
+        base_branch,
+        ahead,
+        behind,
+        has_uncommitted_changes: !status.trim().is_empty(),
+        remote_url,
+    })
+}
+
+pub fn changed_files(repository: &RepositoryInfo) -> Result<Vec<ChangedFile>, String> {
+    let root = Path::new(&repository.path);
+    let range = format!("{}...HEAD", repository.base_branch);
+    let statuses = git(root, &["diff", "--name-status", "--find-renames", &range])?;
+    let stats = git(root, &["diff", "--numstat", "--find-renames", &range])?;
+    let mut numbers: HashMap<String, (i64, i64)> = HashMap::new();
+    for line in stats.lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() >= 3 {
+            let path = normalize_rename_path(parts[2..].join("\t").as_str());
+            numbers.insert(
+                path,
+                (parts[0].parse().unwrap_or(0), parts[1].parse().unwrap_or(0)),
+            );
+        }
+    }
+    let mut files = Vec::new();
+    for line in statuses.lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() < 2 {
+            continue;
+        }
+        let code = parts[0];
+        let path = if code.starts_with('R') && parts.len() >= 3 {
+            parts[2]
+        } else {
+            parts[1]
+        }
+        .replace('\\', "/");
+        let status = match code.chars().next().unwrap_or('M') {
+            'A' => "added",
+            'D' => "deleted",
+            'R' => "renamed",
+            _ => "modified",
+        };
+        let (additions, deletions) = numbers.get(&path).copied().unwrap_or_default();
+        let extension = Path::new(&path)
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let category = classify(&path);
+        let risk_signals = signals(&path, &category);
+        files.push(ChangedFile {
+            path,
+            status: status.into(),
+            additions,
+            deletions,
+            extension,
+            category,
+            risk_signals,
+        });
+    }
+    Ok(files)
+}
+
+pub fn commits(repository: &RepositoryInfo) -> Result<Vec<CommitInfo>, String> {
+    let range = format!("{}..HEAD", repository.base_branch);
+    let output = git(
+        Path::new(&repository.path),
+        &["log", "--format=%h%x1f%s%x1f%an%x1e", &range],
+    )?;
+    Ok(output
+        .split('\x1e')
+        .filter_map(|record| {
+            let parts: Vec<&str> = record.trim().split('\x1f').collect();
+            (parts.len() == 3).then(|| CommitInfo {
+                hash: parts[0].to_string(),
+                subject: parts[1].to_string(),
+                author: parts[2].to_string(),
+            })
+        })
+        .collect())
+}
+
+pub fn compact_diff(repository: &RepositoryInfo, max_chars: usize) -> Result<String, String> {
+    let range = format!("{}...HEAD", repository.base_branch);
+    let output = git(
+        Path::new(&repository.path),
+        &["diff", "--unified=3", "--no-ext-diff", &range],
+    )?;
+    let redacted = redact(&output);
+    Ok(redacted.chars().take(max_chars).collect())
+}
+
+pub fn remote_branch_exists(repository: &RepositoryInfo) -> Result<bool, String> {
+    let reference = format!("refs/remotes/origin/{}", repository.current_branch);
+    let status = Command::new("git")
+        .current_dir(&repository.path)
+        .args(["show-ref", "--verify", "--quiet", &reference])
+        .status()
+        .map_err(|error| format!("Could not run Git: {error}"))?;
+    Ok(status.success())
+}
+
+fn resolve_base(root: &Path, preferred: Option<&str>) -> Result<String, String> {
+    if let Some(base) = preferred.filter(|value| !value.trim().is_empty()) {
+        if ref_exists(root, base) {
+            return Ok(base.to_string());
+        }
+    }
+    if let Some(symbolic) = git_optional(
+        root,
+        &[
+            "symbolic-ref",
+            "--quiet",
+            "--short",
+            "refs/remotes/origin/HEAD",
+        ],
+    ) {
+        let base = symbolic.trim().trim_start_matches("origin/");
+        if ref_exists(root, base) {
+            return Ok(base.to_string());
+        }
+    }
+    for candidate in ["main", "master"] {
+        if ref_exists(root, candidate) {
+            return Ok(candidate.into());
+        }
+    }
+    Err("Could not detect main or master. Create a base branch or select a repository with a default branch.".into())
+}
+
+fn ahead_behind(root: &Path, base: &str) -> Result<(i64, i64), String> {
+    let range = format!("{base}...HEAD");
+    let output = git(root, &["rev-list", "--left-right", "--count", &range])?;
+    let parts: Vec<&str> = output.split_whitespace().collect();
+    Ok((
+        parts
+            .first()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
+        parts
+            .get(1)
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
+    ))
+}
+
+fn ref_exists(root: &Path, reference: &str) -> bool {
+    Command::new("git")
+        .current_dir(root)
+        .args(["rev-parse", "--verify", "--quiet", reference])
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+pub fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(args)
+        .output()
+        .map_err(|error| {
+            format!("Could not run Git. Make sure it is installed and on PATH: {error}")
+        })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("Git command failed: {}", stderr.trim()));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+fn git_optional(root: &Path, args: &[&str]) -> Option<String> {
+    git(root, args).ok()
+}
+
+fn normalize_rename_path(path: &str) -> String {
+    if let (Some(open), Some(close)) = (path.find('{'), path.find('}')) {
+        let inside = &path[open + 1..close];
+        if let Some((_, destination)) = inside.split_once(" => ") {
+            return format!("{}{}{}", &path[..open], destination, &path[close + 1..])
+                .replace('\\', "/");
+        }
+    }
+    path.split('\t')
+        .next_back()
+        .unwrap_or(path)
+        .replace('\\', "/")
+}
+
+fn classify(path: &str) -> String {
+    let value = path.to_lowercase();
+    if value.contains("/migrations/")
+        || value.starts_with("migrations/")
+        || value.contains("/migration/")
+    {
+        "migration"
+    } else if value.starts_with(".github/workflows/") || value.contains("/.github/workflows/") {
+        "ci"
+    } else if is_test(&value) {
+        "test"
+    } else if value == "package.json"
+        || value.ends_with("lock.yaml")
+        || value.ends_with("package-lock.json")
+        || value.ends_with("yarn.lock")
+    {
+        "dependency"
+    } else if value == ".env.example"
+        || value.contains("/config/")
+        || value.ends_with(".config.js")
+        || value.ends_with(".config.ts")
+    {
+        "config"
+    } else if value == "readme.md" || value.starts_with("docs/") || value.ends_with(".md") {
+        "documentation"
+    } else if [
+        "ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "java", "cs",
+    ]
+    .iter()
+    .any(|ext| value.ends_with(&format!(".{ext}")))
+    {
+        "source"
+    } else {
+        "unknown"
+    }
+    .into()
+}
+
+fn signals(path: &str, category: &str) -> Vec<String> {
+    let value = path.to_lowercase();
+    let mut result = vec![];
+    if ["auth", "token", "session", "password", "permission"]
+        .iter()
+        .any(|term| value.contains(term))
+    {
+        result.push("auth_related".into());
+    }
+    if ["route", "controller", "openapi", "swagger"]
+        .iter()
+        .any(|term| value.contains(term))
+    {
+        result.push("api_surface".into());
+    }
+    if category == "migration" {
+        result.push("database_change".into());
+    }
+    if category == "dependency" {
+        result.push("dependency_change".into());
+    }
+    if path.to_lowercase().contains(".env") {
+        result.push("environment_change".into());
+    }
+    result
+}
+
+pub fn is_test(path: &str) -> bool {
+    path.contains("__tests__")
+        || path.contains("/tests/")
+        || path.contains(".test.")
+        || path.contains(".spec.")
+}
+
+fn redact(input: &str) -> String {
+    let secret = regex::Regex::new(
+        r#"(?i)(api[_-]?key|token|password|secret|authorization)(\s*[:=]\s*)[^\s"',]+"#,
+    )
+    .expect("valid redaction regex");
+    secret.replace_all(input, "$1$2[REDACTED]").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_common_files() {
+        assert_eq!(classify("src/auth/session.ts"), "source");
+        assert_eq!(classify("src/auth/session.test.ts"), "test");
+        assert_eq!(classify(".github/workflows/ci.yml"), "ci");
+        assert_eq!(classify("pnpm-lock.yaml"), "dependency");
+    }
+
+    #[test]
+    fn redacts_secret_like_diff_values() {
+        assert!(!redact("api_key=super-secret").contains("super-secret"));
+    }
+}
