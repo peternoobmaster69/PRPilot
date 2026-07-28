@@ -2,11 +2,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
   AnalysisResult,
+  AnalysisHistoryItem,
   AppSettings,
+  BranchInfo,
   CreatePrInput,
   PullRequestDraft,
   RepositoryInfo,
   TestRunResult,
+  TimelineCommit,
 } from "../types";
 
 const isTauri = () => "__TAURI_INTERNALS__" in window;
@@ -23,6 +26,18 @@ export const analyzeBranch = (repositoryId: string, baseBranch?: string) =>
   invoke<AnalysisResult>("analyze_branch", { repositoryId, baseBranch });
 
 export const loadLatestAnalysis = () => invoke<AnalysisResult | null>("get_latest_analysis");
+
+export const listBranches = (repositoryId: string) =>
+  invoke<BranchInfo[]>("list_branches", { repositoryId });
+
+export const getCommitTimeline = (repositoryId: string, branchFullName?: string, limit = 150) =>
+  invoke<TimelineCommit[]>("get_commit_timeline", { repositoryId, branchFullName, limit });
+
+export const listAnalysisHistory = (repositoryId: string, branchName?: string) =>
+  invoke<AnalysisHistoryItem[]>("list_analysis_history", { repositoryId, branchName });
+
+export const getAnalysis = (analysisId: string) =>
+  invoke<AnalysisResult>("get_analysis", { analysisId });
 
 export const runTest = (analysisId: string, command: string) =>
   invoke<TestRunResult>("run_test_command", { analysisId, command });

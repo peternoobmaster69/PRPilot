@@ -213,6 +213,59 @@ input:focus, textarea:focus { border-color: #597326; outline: 0; box-shadow: 0 0
 .centered { min-height: 60vh; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); }
 .centered h2 { margin: 13px 0 3px; color: var(--text); font-size: 15px; }
 .centered p { margin: 0; font-size: 11px; }
+.inline-error { margin-bottom: 13px; min-height: 42px; padding: 10px 12px; display: flex; align-items: center; gap: 8px; border: 1px solid #54272c; border-radius: 8px; background: #261617; color: #ff9d9d; font-size: 11px; }
+.history-layout { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 13px; align-items: start; }
+.branch-browser { position: sticky; top: 89px; max-height: calc(100vh - 120px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.branch-browser > header { padding: 15px; border-bottom: 1px solid var(--border); }
+.branch-browser > header > div { display: flex; align-items: center; justify-content: space-between; margin-bottom: 11px; }
+.branch-browser h2 { margin: 0; font-size: 13px; }
+.branch-browser header span { color: var(--muted); font-size: 9px; }
+.branch-browser label { height: 34px; padding: 0 9px; display: flex; align-items: center; gap: 7px; border: 1px solid #303640; border-radius: 6px; background: #0d1014; color: var(--muted); }
+.branch-browser label:focus-within { border-color: #597326; }
+.branch-browser label input { height: auto; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: 10px; }
+.branch-list { overflow: auto; padding: 6px; }
+.branch-list > button { width: 100%; min-height: 61px; padding: 8px; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 8px; border: 0; border-radius: 7px; background: transparent; color: #aeb5bf; text-align: left; cursor: pointer; }
+.branch-list > button:hover { background: #181d23; }
+.branch-list > button.active { background: var(--accent-dark); color: var(--text); }
+.branch-symbol { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: #8ca0bb; background: #1a2028; }
+.branch-list button.active .branch-symbol { color: var(--accent); background: #24310f; }
+.branch-list button > span:nth-child(2) { min-width: 0; display: grid; }
+.branch-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+.branch-list small { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 8px; }
+.branch-labels { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.branch-labels em, .branch-labels i { padding: 2px 4px; border-radius: 3px; font-size: 6px; font-style: normal; text-transform: uppercase; }
+.branch-labels em { color: var(--accent); background: #263410; }
+.branch-labels i { color: #8ca0bb; background: #202630; }
+.branch-empty { padding: 30px 10px; color: var(--muted); font-size: 9px; text-align: center; }
+.history-main { min-width: 0; }
+.history-main .centered { min-height: 220px; }
+.commit-timeline { padding: 8px 0 4px; }
+.timeline-commit { min-height: 72px; display: grid; grid-template-columns: 35px minmax(0, 1fr); }
+.timeline-rail { position: relative; display: flex; justify-content: center; }
+.timeline-rail::after { content: ""; position: absolute; top: 29px; bottom: -1px; width: 1px; background: #343b45; }
+.timeline-commit:last-child .timeline-rail::after { display: none; }
+.timeline-rail span { z-index: 1; width: 24px; height: 24px; display: grid; place-items: center; border: 2px solid #3d4d24; border-radius: 50%; background: #172008; color: var(--accent); }
+.timeline-commit > div:last-child { min-width: 0; padding: 2px 0 17px 5px; }
+.commit-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.commit-heading strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.commit-heading code { color: #8ba7cd; font-size: 8px; }
+.commit-meta { margin-top: 4px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 8px; }
+.commit-meta time { margin-left: auto; }
+.commit-meta em { padding: 2px 4px; border-radius: 3px; color: #c6a4ff; background: #2a2038; font-style: normal; text-transform: uppercase; }
+.ref-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.ref-list span { padding: 3px 5px; border-radius: 4px; color: #b3d975; background: #1b2410; font-family: "Cascadia Code", "Consolas", monospace; font-size: 7px; }
+.analysis-history { padding-top: 4px; }
+.analysis-history > article { min-height: 84px; padding: 10px 0; display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 11px; border-bottom: 1px solid #22272e; }
+.analysis-history > article:last-child { border: 0; }
+.history-score { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid #4b6125; border-radius: 50%; color: var(--accent); background: var(--accent-dark); font-size: 11px; font-weight: 700; }
+.history-score.ready_with_notes { border-color: #644e25; color: var(--warning); background: #2b2215; }
+.history-score.risky, .history-score.not_ready { border-color: #673038; color: var(--danger); background: #2a1719; }
+.history-title { display: flex; align-items: center; gap: 7px; }
+.history-title strong { font-size: 11px; }
+.history-title span { padding: 2px 4px; border-radius: 3px; color: var(--muted); background: #20252c; font-size: 7px; }
+.analysis-history article > div:nth-child(2) > small { display: block; margin-top: 3px; color: var(--muted); font-size: 8px; }
+.history-metrics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 7px; color: #89929f; font-size: 8px; }
+.history-metrics .failed { color: var(--danger); }
 .spin { animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -224,4 +277,5 @@ input:focus, textarea:focus { border-color: #597326; outline: 0; box-shadow: 0 0
   .privacy-note { justify-content: center; }
   .metrics { grid-template-columns: repeat(2, 1fr); }
   .symbol-list { grid-template-columns: 1fr; }
+  .history-layout { grid-template-columns: 260px minmax(0, 1fr); }
 }

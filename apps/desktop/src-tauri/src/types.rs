@@ -36,6 +36,49 @@ pub struct CommitInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BranchInfo {
+    pub name: String,
+    pub full_name: String,
+    pub kind: String,
+    pub is_current: bool,
+    pub is_default: bool,
+    pub upstream: Option<String>,
+    pub last_commit_hash: String,
+    pub last_commit_subject: String,
+    pub last_commit_author: String,
+    pub last_commit_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineCommit {
+    pub hash: String,
+    pub short_hash: String,
+    pub parent_hashes: Vec<String>,
+    pub references: Vec<String>,
+    pub subject: String,
+    pub author: String,
+    pub committed_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalysisHistoryItem {
+    pub id: String,
+    pub branch_name: String,
+    pub base_branch: String,
+    pub created_at: String,
+    pub verdict: String,
+    pub readiness_score: i64,
+    pub changed_file_count: usize,
+    pub changed_symbol_count: usize,
+    pub finding_count: usize,
+    pub passed_test_count: usize,
+    pub failed_test_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChangedSymbol {
     pub file_path: String,
     pub name: String,

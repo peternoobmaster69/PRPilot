@@ -8,6 +8,8 @@ It reads Git data locally, classifies changed files, reports deterministic risks
 
 - Select and validate a local Git repository.
 - Detect current/base branches, ahead/behind state, dirty state, origin, commits, and changed-file statistics.
+- Browse every local and remote branch already available in the repository, with searchable branch metadata and a read-only commit timeline.
+- Review persisted analysis history per repository or local branch and reopen any historical scan.
 - Classify source, test, config, dependency, documentation, migration, and CI files.
 - Parse JavaScript, JSX, TypeScript, and TSX with Tree-sitter and report only declarations, routes, suites, and tests that overlap changed diff lines.
 - Detect missing tests, authentication-sensitive changes, unsafe local-storage signals, undocumented environment/API changes, dependency changes, migrations, and CI changes.

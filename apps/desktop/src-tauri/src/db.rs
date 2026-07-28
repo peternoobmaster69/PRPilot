@@ -1,4 +1,6 @@
-use crate::types::{AnalysisResult, AppSettings, PullRequestDraft, TestRunResult};
+use crate::types::{
+    AnalysisHistoryItem, AnalysisResult, AppSettings, PullRequestDraft, TestRunResult,
+};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
@@ -97,6 +99,8 @@ pub fn connect(path: &Path) -> Result<Connection, String> {
               value TEXT NOT NULL,
               updated_at TEXT NOT NULL
             );
+            CREATE INDEX IF NOT EXISTS idx_analysis_runs_repository_branch_created
+              ON analysis_runs(repository_id, branch_name, created_at DESC);
             "#,
         )
         .map_err(|error| format!("Could not initialize local database: {error}"))?;
@@ -233,6 +237,55 @@ pub fn analysis_by_id(connection: &Connection, id: &str) -> Result<AnalysisResul
     serde_json::from_str(&payload).map_err(json_error)
 }
 
+pub fn repository_path(connection: &Connection, id: &str) -> Result<Option<String>, String> {
+    connection
+        .query_row(
+            "SELECT path FROM repositories WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(db_error)
+}
+
+pub fn analysis_history(
+    connection: &Connection,
+    repository_id: &str,
+    branch_name: Option<&str>,
+) -> Result<Vec<AnalysisHistoryItem>, String> {
+    let mut analyses = Vec::new();
+    if let Some(branch) = branch_name {
+        let mut statement = connection
+            .prepare(
+                "SELECT payload FROM analysis_runs
+                 WHERE repository_id=?1 AND branch_name=?2
+                 ORDER BY created_at DESC LIMIT 200",
+            )
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map(params![repository_id, branch], |row| row.get::<_, String>(0))
+            .map_err(db_error)?;
+        for row in rows {
+            analyses.push(history_item(&row.map_err(db_error)?)?);
+        }
+    } else {
+        let mut statement = connection
+            .prepare(
+                "SELECT payload FROM analysis_runs
+                 WHERE repository_id=?1
+                 ORDER BY created_at DESC LIMIT 200",
+            )
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map([repository_id], |row| row.get::<_, String>(0))
+            .map_err(db_error)?;
+        for row in rows {
+            analyses.push(history_item(&row.map_err(db_error)?)?);
+        }
+    }
+    Ok(analyses)
+}
+
 pub fn update_analysis(connection: &Connection, analysis: &AnalysisResult) -> Result<(), String> {
     connection
         .execute(
@@ -333,4 +386,29 @@ fn db_error(error: rusqlite::Error) -> String {
 
 fn json_error(error: serde_json::Error) -> String {
     format!("Could not serialize local analysis: {error}")
+}
+
+fn history_item(payload: &str) -> Result<AnalysisHistoryItem, String> {
+    let analysis: AnalysisResult = serde_json::from_str(payload).map_err(json_error)?;
+    Ok(AnalysisHistoryItem {
+        id: analysis.id,
+        branch_name: analysis.repository.current_branch,
+        base_branch: analysis.repository.base_branch,
+        created_at: analysis.created_at,
+        verdict: analysis.verdict,
+        readiness_score: analysis.readiness_score,
+        changed_file_count: analysis.changed_files.len(),
+        changed_symbol_count: analysis.changed_symbols.len(),
+        finding_count: analysis.findings.len(),
+        passed_test_count: analysis
+            .test_runs
+            .iter()
+            .filter(|run| run.status == "passed")
+            .count(),
+        failed_test_count: analysis
+            .test_runs
+            .iter()
+            .filter(|run| run.status != "passed")
+            .count(),
+    })
 }

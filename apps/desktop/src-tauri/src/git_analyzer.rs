@@ -1,4 +1,4 @@
-use crate::types::{ChangedFile, CommitInfo, RepositoryInfo};
+use crate::types::{BranchInfo, ChangedFile, CommitInfo, RepositoryInfo, TimelineCommit};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -136,6 +136,112 @@ pub fn commits(repository: &RepositoryInfo) -> Result<Vec<CommitInfo>, String> {
                 hash: parts[0].to_string(),
                 subject: parts[1].to_string(),
                 author: parts[2].to_string(),
+            })
+        })
+        .collect())
+}
+
+pub fn branches(repository: &RepositoryInfo) -> Result<Vec<BranchInfo>, String> {
+    let output = git(
+        Path::new(&repository.path),
+        &[
+            "for-each-ref",
+            "--sort=-authordate",
+            "--format=%(refname)%1f%(refname:short)%1f%(objectname:short)%1f%(subject)%1f%(authorname)%1f%(authordate:iso-strict)%1f%(upstream:short)%1f%(symref)",
+            "refs/heads",
+            "refs/remotes",
+        ],
+    )?;
+    let mut branches = output
+        .lines()
+        .filter_map(|line| {
+            let parts: Vec<&str> = line.split('\x1f').collect();
+            if parts.len() != 8 || !parts[7].is_empty() || parts[1].ends_with("/HEAD") {
+                return None;
+            }
+            let kind = if parts[0].starts_with("refs/remotes/") {
+                "remote"
+            } else {
+                "local"
+            };
+            Some(BranchInfo {
+                name: parts[1].to_string(),
+                full_name: parts[0].to_string(),
+                kind: kind.into(),
+                is_current: kind == "local" && parts[1] == repository.current_branch,
+                is_default: parts[1] == repository.base_branch
+                    || parts[1] == format!("origin/{}", repository.base_branch),
+                upstream: (!parts[6].is_empty()).then(|| parts[6].to_string()),
+                last_commit_hash: parts[2].to_string(),
+                last_commit_subject: parts[3].to_string(),
+                last_commit_author: parts[4].to_string(),
+                last_commit_at: parts[5].to_string(),
+            })
+        })
+        .collect::<Vec<_>>();
+    branches.sort_by(|left, right| {
+        right
+            .is_current
+            .cmp(&left.is_current)
+            .then(right.is_default.cmp(&left.is_default))
+            .then(right.last_commit_at.cmp(&left.last_commit_at))
+            .then(left.name.cmp(&right.name))
+    });
+    Ok(branches)
+}
+
+pub fn timeline(
+    repository: &RepositoryInfo,
+    branch_full_name: Option<&str>,
+    limit: usize,
+) -> Result<Vec<TimelineCommit>, String> {
+    let selected_ref = match branch_full_name {
+        Some(reference) => {
+            let known = branches(repository)?
+                .into_iter()
+                .any(|branch| branch.full_name == reference);
+            if !known {
+                return Err("The selected branch no longer exists. Refresh the branch list.".into());
+            }
+            Some(reference)
+        }
+        None => None,
+    };
+    let limit = limit.clamp(20, 500).to_string();
+    let mut arguments = vec![
+        "log",
+        "--topo-order",
+        "--date-order",
+        "-n",
+        &limit,
+        "--pretty=format:%H%x1f%h%x1f%P%x1f%D%x1f%an%x1f%aI%x1f%s%x1e",
+    ];
+    if let Some(reference) = selected_ref {
+        arguments.push(reference);
+    } else {
+        arguments.push("--all");
+    }
+    let output = git(Path::new(&repository.path), &arguments)?;
+    Ok(output
+        .split('\x1e')
+        .filter_map(|record| {
+            let parts: Vec<&str> = record.trim().split('\x1f').collect();
+            (parts.len() == 7).then(|| TimelineCommit {
+                hash: parts[0].to_string(),
+                short_hash: parts[1].to_string(),
+                parent_hashes: parts[2]
+                    .split_whitespace()
+                    .map(str::to_string)
+                    .collect(),
+                references: parts[3]
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string)
+                    .collect(),
+                author: parts[4].to_string(),
+                committed_at: parts[5].to_string(),
+                subject: parts[6].to_string(),
             })
         })
         .collect())

@@ -1,6 +1,6 @@
 export type Severity = "blocking" | "high" | "medium" | "low";
 export type Verdict = "ready" | "ready_with_notes" | "risky" | "not_ready";
-export type Screen = "overview" | "risks" | "tests" | "draft" | "settings";
+export type Screen = "overview" | "risks" | "tests" | "draft" | "branches" | "settings";
 
 export interface RepositoryInfo {
   id: string;
@@ -37,6 +37,43 @@ export interface ChangedSymbol {
   startLine: number;
   endLine: number;
   exported: boolean;
+}
+
+export interface BranchInfo {
+  name: string;
+  fullName: string;
+  kind: "local" | "remote";
+  isCurrent: boolean;
+  isDefault: boolean;
+  upstream?: string;
+  lastCommitHash: string;
+  lastCommitSubject: string;
+  lastCommitAuthor: string;
+  lastCommitAt: string;
+}
+
+export interface TimelineCommit {
+  hash: string;
+  shortHash: string;
+  parentHashes: string[];
+  references: string[];
+  subject: string;
+  author: string;
+  committedAt: string;
+}
+
+export interface AnalysisHistoryItem {
+  id: string;
+  branchName: string;
+  baseBranch: string;
+  createdAt: string;
+  verdict: Verdict;
+  readinessScore: number;
+  changedFileCount: number;
+  changedSymbolCount: number;
+  findingCount: number;
+  passedTestCount: number;
+  failedTestCount: number;
 }
 
 export interface Finding {

@@ -130,6 +130,45 @@ fn get_latest_analysis(state: State<AppState>) -> Result<Option<AnalysisResult>,
 }
 
 #[tauri::command]
+fn list_branches(state: State<AppState>, repository_id: String) -> Result<Vec<BranchInfo>, String> {
+    let repository = resolve_repository(&state, &repository_id)?;
+    git_analyzer::branches(&repository)
+}
+
+#[tauri::command]
+fn get_commit_timeline(
+    state: State<AppState>,
+    repository_id: String,
+    branch_full_name: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<TimelineCommit>, String> {
+    let repository = resolve_repository(&state, &repository_id)?;
+    git_analyzer::timeline(
+        &repository,
+        branch_full_name.as_deref(),
+        limit.unwrap_or(150),
+    )
+}
+
+#[tauri::command]
+fn list_analysis_history(
+    state: State<AppState>,
+    repository_id: String,
+    branch_name: Option<String>,
+) -> Result<Vec<AnalysisHistoryItem>, String> {
+    db::analysis_history(
+        &db::connect(&state.database_path)?,
+        &repository_id,
+        branch_name.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn get_analysis(state: State<AppState>, analysis_id: String) -> Result<AnalysisResult, String> {
+    db::analysis_by_id(&db::connect(&state.database_path)?, &analysis_id)
+}
+
+#[tauri::command]
 fn run_test_command(
     state: State<AppState>,
     analysis_id: String,
@@ -308,6 +347,26 @@ fn truncate(mut value: String, limit: usize) -> String {
     value
 }
 
+fn resolve_repository(state: &State<AppState>, repository_id: &str) -> Result<RepositoryInfo, String> {
+    if let Some(repository) = state
+        .selected_repository
+        .lock()
+        .map_err(|_| "Repository selection lock failed.")?
+        .as_ref()
+        .filter(|repository| repository.id == repository_id)
+        .cloned()
+    {
+        return git_analyzer::inspect_repository(
+            Path::new(&repository.path),
+            Some(&repository.base_branch),
+        );
+    }
+    let connection = db::connect(&state.database_path)?;
+    let path = db::repository_path(&connection, repository_id)?
+        .ok_or_else(|| "Repository not found. Select it again to refresh local history.".to_string())?;
+    git_analyzer::inspect_repository(Path::new(&path), None)
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -332,6 +391,10 @@ pub fn run() {
             analyze_branch,
             analyze_selected_path,
             get_latest_analysis,
+            list_branches,
+            get_commit_timeline,
+            list_analysis_history,
+            get_analysis,
             run_test_command,
             cancel_test_command,
             save_pr_draft,

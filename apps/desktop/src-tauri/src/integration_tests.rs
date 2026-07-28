@@ -1,4 +1,7 @@
-use crate::{code_parser, git_analyzer};
+use crate::{
+    code_parser, db, git_analyzer,
+    types::{AnalysisResult, PullRequestDraft, RepositoryInfo, TestRunResult},
+};
 use std::{
     fs,
     path::Path,
@@ -159,4 +162,151 @@ fn reports_invalid_repository_with_actionable_message() {
     let error = git_analyzer::inspect_repository(directory.path(), None).unwrap_err();
     assert!(error.contains("is not a Git repository"));
     assert!(error.contains("git init"));
+}
+
+#[test]
+fn lists_branches_and_scopes_the_commit_timeline() {
+    let fixture = GitFixture::new("main");
+    fixture.write("README.md", "# Fixture\n");
+    fixture.commit("base commit");
+    fixture.git(&["switch", "-c", "feature/timeline"]);
+    fixture.write("feature.txt", "feature work\n");
+    fixture.commit("feature commit");
+
+    let repository =
+        git_analyzer::inspect_repository(fixture.path(), None).expect("inspect repository");
+    let branches = git_analyzer::branches(&repository).expect("list branches");
+
+    assert!(branches.iter().any(|branch| {
+        branch.name == "feature/timeline" && branch.kind == "local" && branch.is_current
+    }));
+    assert!(branches
+        .iter()
+        .any(|branch| branch.name == "main" && branch.is_default));
+
+    let all_commits =
+        git_analyzer::timeline(&repository, None, 100).expect("load repository timeline");
+    assert!(all_commits
+        .iter()
+        .any(|commit| commit.subject == "feature commit"));
+    assert!(all_commits
+        .iter()
+        .any(|commit| commit.subject == "base commit"));
+
+    let main_commits = git_analyzer::timeline(&repository, Some("refs/heads/main"), 100)
+        .expect("load main timeline");
+    assert!(main_commits
+        .iter()
+        .any(|commit| commit.subject == "base commit"));
+    assert!(!main_commits
+        .iter()
+        .any(|commit| commit.subject == "feature commit"));
+}
+
+#[test]
+fn rejects_a_stale_or_unknown_timeline_ref() {
+    let fixture = GitFixture::new("main");
+    fixture.write("README.md", "# Fixture\n");
+    fixture.commit("base");
+    let repository =
+        git_analyzer::inspect_repository(fixture.path(), None).expect("inspect repository");
+
+    let error = git_analyzer::timeline(&repository, Some("refs/heads/deleted"), 100).unwrap_err();
+    assert!(error.contains("no longer exists"));
+}
+
+#[test]
+fn persists_and_filters_analysis_history() {
+    let directory = tempfile::tempdir().expect("create database directory");
+    let mut connection =
+        db::connect(&directory.path().join("history.sqlite")).expect("open database");
+
+    let main = analysis_fixture("analysis-main", "main", "2026-07-27T10:00:00Z", 92);
+    let feature = analysis_fixture(
+        "analysis-feature",
+        "feature/history",
+        "2026-07-28T10:00:00Z",
+        74,
+    );
+    db::save_analysis(&mut connection, &main).expect("save main analysis");
+    db::save_analysis(&mut connection, &feature).expect("save feature analysis");
+
+    let all = db::analysis_history(&connection, "repository-fixture", None)
+        .expect("load repository history");
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].id, "analysis-feature");
+    assert_eq!(all[0].passed_test_count, 1);
+    assert_eq!(all[0].failed_test_count, 1);
+
+    let filtered = db::analysis_history(
+        &connection,
+        "repository-fixture",
+        Some("feature/history"),
+    )
+    .expect("filter branch history");
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].readiness_score, 74);
+    assert_eq!(
+        db::analysis_by_id(&connection, "analysis-feature")
+            .expect("reopen analysis")
+            .repository
+            .current_branch,
+        "feature/history"
+    );
+}
+
+fn analysis_fixture(id: &str, branch: &str, created_at: &str, score: i64) -> AnalysisResult {
+    AnalysisResult {
+        id: id.into(),
+        repository: RepositoryInfo {
+            id: "repository-fixture".into(),
+            path: "C:\\fixture".into(),
+            name: "fixture".into(),
+            current_branch: branch.into(),
+            base_branch: "main".into(),
+            ahead: 0,
+            behind: 0,
+            has_uncommitted_changes: false,
+            remote_url: None,
+        },
+        created_at: created_at.into(),
+        verdict: "Review recommended".into(),
+        readiness_score: score,
+        additions: 0,
+        deletions: 0,
+        changed_files: Vec::new(),
+        changed_symbols: Vec::new(),
+        commits: Vec::new(),
+        findings: Vec::new(),
+        score_breakdown: Vec::new(),
+        suggested_tests: Vec::new(),
+        test_runs: vec![
+            TestRunResult {
+                id: format!("{id}-passed"),
+                command: "npm test".into(),
+                status: "passed".into(),
+                exit_code: Some(0),
+                duration_ms: 10,
+                stdout: String::new(),
+                stderr: String::new(),
+                created_at: created_at.into(),
+            },
+            TestRunResult {
+                id: format!("{id}-failed"),
+                command: "npm run lint".into(),
+                status: "failed".into(),
+                exit_code: Some(1),
+                duration_ms: 10,
+                stdout: String::new(),
+                stderr: String::new(),
+                created_at: created_at.into(),
+            },
+        ],
+        draft: PullRequestDraft {
+            id: format!("{id}-draft"),
+            title: "Fixture".into(),
+            body: String::new(),
+            updated_at: created_at.into(),
+        },
+    }
 }

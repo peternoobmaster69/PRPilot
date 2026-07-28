@@ -11,11 +11,16 @@ import {
   FolderGit2,
   Gauge,
   GitBranch,
+  GitCommitHorizontal,
+  GitMerge,
   Github,
+  History,
   LoaderCircle,
   Play,
+  RefreshCw,
   RotateCcw,
   Save,
+  Search,
   Settings,
   ShieldAlert,
   Sparkles,
@@ -27,12 +32,15 @@ import { useEffect, useMemo, useState } from "react";
 import * as api from "./lib/api";
 import type {
   AnalysisResult,
+  AnalysisHistoryItem,
   AppSettings,
+  BranchInfo,
   Finding,
   PullRequestDraft,
   RepositoryInfo,
   Screen,
   Severity,
+  TimelineCommit,
 } from "./types";
 
 const navigation: Array<{ id: Screen; label: string; icon: typeof Gauge }> = [
@@ -40,6 +48,7 @@ const navigation: Array<{ id: Screen; label: string; icon: typeof Gauge }> = [
   { id: "risks", label: "Risks", icon: ShieldAlert },
   { id: "tests", label: "Tests", icon: FlaskConical },
   { id: "draft", label: "PR Draft", icon: FileText },
+  { id: "branches", label: "Branches", icon: History },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -173,6 +182,15 @@ function App() {
             <CenteredMessage icon={LoaderCircle} title="Loading workspace" detail="Restoring your latest local analysis…" spinning />
           ) : screen === "settings" ? (
             <SettingsScreen showNotice={showNotice} />
+          ) : screen === "branches" && repo ? (
+            <BranchExplorer
+              repository={repo}
+              onOpenAnalysis={(result) => {
+                setAnalysis(result);
+                setScreen("overview");
+                showNotice("Historical analysis opened");
+              }}
+            />
           ) : !analysis ? (
             <Welcome onSelect={selectRepo} onAnalyze={analyze} repo={repo} busy={busy} />
           ) : (
@@ -185,6 +203,168 @@ function App() {
           )}
         </div>
       </main>
+    </div>
+  );
+}
+
+function BranchExplorer({
+  repository,
+  onOpenAnalysis,
+}: {
+  repository: RepositoryInfo;
+  onOpenAnalysis: (analysis: AnalysisResult) => void;
+}) {
+  const [branches, setBranches] = useState<BranchInfo[]>([]);
+  const [commits, setCommits] = useState<TimelineCommit[]>([]);
+  const [history, setHistory] = useState<AnalysisHistoryItem[]>([]);
+  const [selected, setSelected] = useState<BranchInfo | null>(null);
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [opening, setOpening] = useState("");
+  const [error, setError] = useState("");
+
+  const load = async (branch?: BranchInfo | null) => {
+    setLoading(true);
+    setError("");
+    try {
+      const [branchItems, commitItems, analysisItems] = await Promise.all([
+        api.listBranches(repository.id),
+        api.getCommitTimeline(repository.id, branch?.fullName),
+        api.listAnalysisHistory(repository.id, branch?.kind === "local" ? branch.name : undefined),
+      ]);
+      setBranches(branchItems);
+      setCommits(commitItems);
+      setHistory(analysisItems);
+    } catch (caught) {
+      setError(toMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    setSelected(null);
+    void load(null);
+  }, [repository.id]);
+
+  const selectBranch = (branch: BranchInfo | null) => {
+    setSelected(branch);
+    void load(branch);
+  };
+
+  const openAnalysis = async (analysisId: string) => {
+    setOpening(analysisId);
+    try {
+      onOpenAnalysis(await api.getAnalysis(analysisId));
+    } catch (caught) {
+      setError(toMessage(caught));
+    } finally {
+      setOpening("");
+    }
+  };
+
+  const filteredBranches = branches.filter((branch) =>
+    branch.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const localCount = branches.filter((branch) => branch.kind === "local").length;
+  const remoteCount = branches.length - localCount;
+
+  return (
+    <div>
+      <section className="page-heading">
+        <div>
+          <p className="eyebrow">READ-ONLY REPOSITORY HISTORY</p>
+          <h1>Branches & timeline</h1>
+          <p>{localCount} local · {remoteCount} remote · {history.length} recorded analyses</p>
+        </div>
+        <button className="secondary" onClick={() => load(selected)} disabled={loading}>
+          <RefreshCw size={15} className={loading ? "spin" : ""} />Refresh
+        </button>
+      </section>
+      {error && <div className="inline-error"><AlertTriangle size={16} />{error}</div>}
+      <div className="history-layout">
+        <section className="branch-browser">
+          <header>
+            <div><h2>Branches</h2><span>{branches.length}</span></div>
+            <label><Search size={14} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search branches" /></label>
+          </header>
+          <div className="branch-list">
+            <button className={!selected ? "active" : ""} onClick={() => selectBranch(null)}>
+              <span className="branch-symbol"><GitMerge size={16} /></span>
+              <span><strong>All branches</strong><small>Combined repository graph</small></span>
+            </button>
+            {filteredBranches.map((branch) => (
+              <button key={branch.fullName} className={selected?.fullName === branch.fullName ? "active" : ""} onClick={() => selectBranch(branch)}>
+                <span className="branch-symbol"><GitBranch size={16} /></span>
+                <span>
+                  <strong>{branch.name}</strong>
+                  <small>{branch.lastCommitSubject || "No commit subject"}</small>
+                </span>
+                <span className="branch-labels">
+                  {branch.isCurrent && <em>current</em>}
+                  {branch.isDefault && <em>base</em>}
+                  <i>{branch.kind}</i>
+                </span>
+              </button>
+            ))}
+            {!loading && filteredBranches.length === 0 && <div className="branch-empty">No matching branches</div>}
+          </div>
+        </section>
+
+        <div className="history-main">
+          <Panel
+            title={selected ? selected.name : "All branch commits"}
+            subtitle={`${commits.length} most recent commits${selected?.upstream ? ` · tracks ${selected.upstream}` : ""}`}
+          >
+            {loading && commits.length === 0 ? (
+              <CenteredMessage icon={LoaderCircle} title="Loading history" detail="Reading local Git references…" spinning />
+            ) : commits.length === 0 ? (
+              <EmptyLine text="No commits found for this selection." />
+            ) : (
+              <div className="commit-timeline">
+                {commits.map((commit) => (
+                  <article className="timeline-commit" key={commit.hash}>
+                    <div className="timeline-rail"><span><GitCommitHorizontal size={13} /></span></div>
+                    <div>
+                      <div className="commit-heading"><strong>{commit.subject}</strong><code>{commit.shortHash}</code></div>
+                      <div className="commit-meta"><span>{commit.author}</span><time>{formatDate(commit.committedAt)}</time>{commit.parentHashes.length > 1 && <em>merge</em>}</div>
+                      {commit.references.length > 0 && <div className="ref-list">{commit.references.map((reference) => <span key={reference}>{reference}</span>)}</div>}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </Panel>
+
+          <Panel title="Analysis history" subtitle={selected?.kind === "local" ? `Saved scans for ${selected.name}` : "Saved scans across this repository"}>
+            {history.length === 0 ? (
+              <EmptyLine text="No saved analyses match this branch." />
+            ) : (
+              <div className="analysis-history">
+                {history.map((item) => (
+                  <article key={item.id}>
+                    <div className={`history-score ${item.verdict}`}>{item.readinessScore}</div>
+                    <div>
+                      <div className="history-title"><strong>{item.branchName}</strong><span>{verdictLabel[item.verdict]}</span></div>
+                      <small>{formatDate(item.createdAt)} · against {item.baseBranch}</small>
+                      <div className="history-metrics">
+                        <span>{item.changedFileCount} files</span>
+                        <span>{item.changedSymbolCount} symbols</span>
+                        <span>{item.findingCount} findings</span>
+                        <span>{item.passedTestCount} passed</span>
+                        {item.failedTestCount > 0 && <span className="failed">{item.failedTestCount} failed</span>}
+                      </div>
+                    </div>
+                    <button className="secondary" onClick={() => openAnalysis(item.id)} disabled={Boolean(opening)}>
+                      {opening === item.id ? <LoaderCircle className="spin" size={14} /> : <ArrowUpRight size={14} />}Open
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </Panel>
+        </div>
+      </div>
     </div>
   );
 }
