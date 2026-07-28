@@ -58,6 +58,12 @@ export const regenerateDraft = (analysisId: string) =>
 export const getAiContextPreview = (analysisId: string) =>
   invoke<string>("get_ai_context_preview", { analysisId });
 
+export const remoteBranchExists = (analysisId: string) =>
+  invoke<boolean>("remote_branch_exists", { analysisId });
+
+export const pushCurrentBranch = (analysisId: string) =>
+  invoke<void>("push_current_branch", { analysisId });
+
 export const createGithubPr = (input: CreatePrInput) =>
   invoke<string>("create_github_pr", { input });
 

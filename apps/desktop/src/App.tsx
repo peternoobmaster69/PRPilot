@@ -668,6 +668,7 @@ function Draft({ analysis, onChange, showNotice }: {
   const [regenerating, setRegenerating] = useState(false);
   const [preview, setPreview] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [createProgress, setCreateProgress] = useState<"checking" | "pushing" | "creating">("checking");
   const [operationError, setOperationError] = useState("");
   const [template, setTemplate] = useState<DraftTemplate>("readiness");
   const [contextPreview, setContextPreview] = useState<string | null>(null);
@@ -751,10 +752,26 @@ function Draft({ analysis, onChange, showNotice }: {
     }
   };
   const create = async () => {
-    if (!window.confirm("Create a draft pull request on GitHub? Your branch must already be pushed.")) return;
+    if (!window.confirm("Create a draft pull request on GitHub? PRPilot will first check whether the current branch exists on origin.")) return;
     setCreating(true);
+    setCreateProgress("checking");
     setOperationError("");
     try {
+      const exists = await api.remoteBranchExists(analysis.id);
+      if (!exists) {
+        const branch = analysis.repository.currentBranch;
+        const approved = window.confirm(
+          `Branch '${branch}' does not exist on origin.\n\nAllow PRPilot to run this non-force push using your existing Git credentials?\n\ngit push --set-upstream origin HEAD:refs/heads/${branch}`,
+        );
+        if (!approved) {
+          showNotice("Branch push cancelled");
+          return;
+        }
+        setCreateProgress("pushing");
+        await api.pushCurrentBranch(analysis.id);
+        showNotice(`Pushed ${branch} to origin`);
+      }
+      setCreateProgress("creating");
       const url = await api.createGithubPr({ analysisId: analysis.id, title: draft.title, body: draft.body, draft: true });
       showNotice("GitHub draft PR created");
       try {
@@ -768,6 +785,20 @@ function Draft({ analysis, onChange, showNotice }: {
       setCreating(false);
     }
   };
+  const createActivity = {
+    checking: {
+      title: "Checking remote branch",
+      detail: `Looking for ${analysis.repository.currentBranch} on origin…`,
+    },
+    pushing: {
+      title: "Pushing branch to origin",
+      detail: "Using your existing Git Credential Manager or SSH authentication. PRPilot never force-pushes.",
+    },
+    creating: {
+      title: "Creating GitHub draft PR",
+      detail: "Waiting for GitHub to confirm the pull request…",
+    },
+  }[createProgress];
   return (
     <div>
       <section className="page-heading">
@@ -792,7 +823,7 @@ function Draft({ analysis, onChange, showNotice }: {
         </div>
       )}
       {saving && <div className="operation-status compact" role="status"><LoaderCircle className="spin" size={16} /><span><strong>Saving draft locally…</strong></span></div>}
-      {creating && <div className="operation-status" role="status"><LoaderCircle className="spin" size={18} /><span><strong>Creating GitHub draft PR</strong><small>Waiting for GitHub to confirm the pull request…</small></span></div>}
+      {creating && <div className="operation-status" role="status" aria-live="polite"><LoaderCircle className="spin" size={18} /><span><strong>{createActivity.title}</strong><small>{createActivity.detail}</small></span></div>}
       {operationError && <div className="inline-error"><AlertTriangle size={16} /><span>{operationError}</span><button onClick={() => setOperationError("")}><X size={15} /></button></div>}
       {contextPreview !== null && (
         <Panel title="Exact AI context" subtitle="These are the fields and values sent to your configured provider. Credentials are never included.">
@@ -812,7 +843,7 @@ function Draft({ analysis, onChange, showNotice }: {
       </Panel>
       <div className="draft-actions">
         <button className="secondary" onClick={copy} disabled={regenerating || saving || creating}><Copy size={16} />Copy markdown</button>
-        <button className="github-button" onClick={create} disabled={creating || regenerating || saving}><Github size={17} />{creating ? "Creating…" : "Create draft PR"}<ArrowUpRight size={15} /></button>
+        <button className="github-button" onClick={create} disabled={creating || regenerating || saving}><Github size={17} />{creating ? createProgress === "pushing" ? "Pushing…" : "Creating…" : "Create draft PR"}<ArrowUpRight size={15} /></button>
       </div>
     </div>
   );
@@ -977,7 +1008,7 @@ function SettingsScreen({ showNotice, onAiEnabledChange }: {
         </div>
       </Panel>
       <Panel title="Privacy boundaries">
-        <ul className="privacy-list"><li><Check size={15} />Full source files and environment values are never sent.</li><li><Check size={15} />Ignored files, generated output, and common secret patterns are excluded.</li><li><Check size={15} />Test execution always requires an explicit click and confirmation.</li><li><Check size={15} />PRPilot never pushes your branch.</li></ul>
+        <ul className="privacy-list"><li><Check size={15} />Full source files and environment values are never sent.</li><li><Check size={15} />Ignored files, generated output, and common secret patterns are excluded.</li><li><Check size={15} />Test execution always requires an explicit click and confirmation.</li><li><Check size={15} />A missing remote branch is pushed only after explicit confirmation; PRPilot never force-pushes.</li></ul>
       </Panel>
       <Panel
         title="Updates"

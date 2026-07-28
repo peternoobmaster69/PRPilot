@@ -327,6 +327,18 @@ fn get_ai_context_preview(state: State<AppState>, analysis_id: String) -> Result
 }
 
 #[tauri::command]
+fn remote_branch_exists(state: State<AppState>, analysis_id: String) -> Result<bool, String> {
+    let analysis = db::analysis_by_id(&db::connect(&state.database_path)?, &analysis_id)?;
+    git_analyzer::remote_branch_exists(&analysis.repository)
+}
+
+#[tauri::command]
+fn push_current_branch(state: State<AppState>, analysis_id: String) -> Result<(), String> {
+    let analysis = db::analysis_by_id(&db::connect(&state.database_path)?, &analysis_id)?;
+    git_analyzer::push_current_branch(&analysis.repository)
+}
+
+#[tauri::command]
 fn create_github_pr(state: State<AppState>, input: CreatePrInput) -> Result<String, String> {
     let connection = db::connect(&state.database_path)?;
     let analysis = db::analysis_by_id(&connection, &input.analysis_id)?;
@@ -457,6 +469,8 @@ pub fn run() {
             save_pr_draft,
             generate_pr_draft,
             get_ai_context_preview,
+            remote_branch_exists,
+            push_current_branch,
             create_github_pr,
             get_settings,
             save_settings

@@ -157,6 +157,41 @@ fn detects_renamed_files_from_real_git_output() {
 }
 
 #[test]
+fn pushes_a_missing_branch_to_origin_without_force() {
+    let fixture = GitFixture::new("main");
+    fixture.write("README.md", "# Fixture\n");
+    fixture.commit("base");
+
+    let remote = tempfile::tempdir().expect("create bare remote directory");
+    let output = Command::new("git")
+        .args(["init", "--bare"])
+        .current_dir(remote.path())
+        .output()
+        .expect("initialize bare remote");
+    assert!(output.status.success());
+    fixture.git(&[
+        "remote",
+        "add",
+        "origin",
+        remote.path().to_str().expect("UTF-8 remote path"),
+    ]);
+    fixture.git(&["push", "--set-upstream", "origin", "main"]);
+
+    fixture.git(&["switch", "-c", "feature/push"]);
+    fixture.write("src/change.ts", "export const changed = true;\n");
+    fixture.commit("add feature");
+    let repository =
+        git_analyzer::inspect_repository(fixture.path(), None).expect("inspect repository");
+
+    assert!(!git_analyzer::remote_branch_exists(&repository).expect("check missing branch"));
+    git_analyzer::push_current_branch(&repository).expect("push current branch");
+    assert!(git_analyzer::remote_branch_exists(&repository).expect("check pushed branch"));
+
+    let remote_ref = fixture.git(&["ls-remote", "--heads", "origin", "refs/heads/feature/push"]);
+    assert!(!remote_ref.stdout.is_empty());
+}
+
+#[test]
 fn reports_detached_head_without_running_analysis() {
     let fixture = GitFixture::new("main");
     fixture.write("README.md", "# Fixture\n");

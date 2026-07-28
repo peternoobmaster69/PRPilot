@@ -352,13 +352,70 @@ fn parse_file_diff(path: &str, output: &str, max_lines: usize) -> FileDiff {
 }
 
 pub fn remote_branch_exists(repository: &RepositoryInfo) -> Result<bool, String> {
-    let reference = format!("refs/remotes/origin/{}", repository.current_branch);
-    let status = Command::new("git")
+    let remote_reference = format!("refs/heads/{}", repository.current_branch);
+    let output = Command::new("git")
         .current_dir(&repository.path)
-        .args(["show-ref", "--verify", "--quiet", &reference])
-        .status()
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args([
+            "ls-remote",
+            "--exit-code",
+            "--heads",
+            "origin",
+            &remote_reference,
+        ])
+        .output()
         .map_err(|error| format!("Could not run Git: {error}"))?;
-    Ok(status.success())
+    if output.status.success() {
+        return Ok(true);
+    }
+    if output.status.code() == Some(2) {
+        return Ok(false);
+    }
+    let details = String::from_utf8_lossy(&output.stderr);
+    Err(format!(
+        "Could not check branch '{}' on origin. Verify the remote and authenticate Git Credential Manager or your SSH agent, then retry. {}",
+        repository.current_branch,
+        details.trim()
+    ))
+}
+
+pub fn push_current_branch(repository: &RepositoryInfo) -> Result<(), String> {
+    let root = Path::new(&repository.path);
+    let current_branch = git(root, &["branch", "--show-current"])?;
+    if current_branch.trim() != repository.current_branch {
+        return Err(format!(
+            "The checked-out branch changed from '{}' to '{}'. Re-analyze before pushing.",
+            repository.current_branch,
+            current_branch.trim()
+        ));
+    }
+    git(root, &["remote", "get-url", "origin"])
+        .map_err(|_| "This repository has no origin remote to push to.".to_string())?;
+    git(
+        root,
+        &["check-ref-format", "--branch", &repository.current_branch],
+    )
+    .map_err(|_| "The current branch name is not safe to push.".to_string())?;
+    if remote_branch_exists(repository)? {
+        return Ok(());
+    }
+
+    let refspec = format!("HEAD:refs/heads/{}", repository.current_branch);
+    let output = Command::new("git")
+        .current_dir(root)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["push", "--set-upstream", "origin", &refspec])
+        .output()
+        .map_err(|error| format!("Could not start Git push: {error}"))?;
+    if !output.status.success() {
+        let details = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "Git could not push branch '{}'. Authenticate Git Credential Manager or your SSH agent, confirm you have repository write access, and retry. {}",
+            repository.current_branch,
+            details.trim()
+        ));
+    }
+    Ok(())
 }
 
 fn resolve_base(root: &Path, preferred: Option<&str>) -> Result<String, String> {

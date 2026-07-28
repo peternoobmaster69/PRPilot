@@ -10,6 +10,7 @@ PRPilot's first desktop release provides a local-first pull request preflight wo
 - Store GitHub and AI credentials in the operating system's secure credential store.
 - Run confirmed test commands with live progress and cancellation.
 - Create GitHub draft pull requests and open them in the default browser.
+- Explicitly approve a non-force push when the current branch does not yet exist on origin.
 - Persist application errors and unhandled failures to rotating local log files.
 - Check, verify, download, and install cryptographically signed application updates.
 

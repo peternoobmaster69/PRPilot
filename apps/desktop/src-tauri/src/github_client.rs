@@ -11,7 +11,7 @@ pub fn create_pull_request(
 ) -> Result<String, String> {
     if !git_analyzer::remote_branch_exists(&analysis.repository)? {
         return Err(format!(
-            "Branch '{}' was not found on origin. Push it from your terminal or IDE, then try again. PRPilot never pushes code.",
+            "Branch '{}' was not found on origin. Approve the push from the PR Draft screen, or push it from your terminal or IDE, then try again.",
             analysis.repository.current_branch
         ));
     }

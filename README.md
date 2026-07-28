@@ -20,7 +20,7 @@ It reads Git data locally, classifies changed files, reports deterministic risks
 - Persist repositories, analyses, files, findings, test runs, settings, and drafts in local SQLite.
 - Persist code-aware changed-symbol evidence and include it in the dashboard, risk findings, local/AI PR drafts, and reviewer context.
 - Generate and edit a local Markdown PR draft, copy it, or create a GitHub draft PR.
-- Validate that a branch already exists on origin; PRPilot never pushes code.
+- Validate whether a branch exists on origin and, with explicit confirmation, perform a non-force upstream push using the user's existing Git credentials.
 - Store GitHub and AI-provider credentials in OS-backed secure storage rather than SQLite.
 - Keep AI disabled by default. When enabled, preview the exact compact, redacted context before using an OpenAI-compatible or custom provider.
 - Choose readiness-report, GitHub-standard, or compact PR templates; every generated draft includes an exhaustive changed-file inventory.
