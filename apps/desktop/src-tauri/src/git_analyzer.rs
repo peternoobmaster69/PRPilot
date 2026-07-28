@@ -709,6 +709,23 @@ mod tests {
     }
 
     #[test]
+    fn sends_the_github_token_only_to_github_https_remotes() {
+        let token = "github_pat_test_value";
+        assert_eq!(
+            github_https_token("https://github.com/example/repository.git", token),
+            token
+        );
+        assert_eq!(
+            github_https_token("https://github.com.evil.example/repository.git", token),
+            ""
+        );
+        assert_eq!(
+            github_https_token("git@github.com:example/repository.git", token),
+            ""
+        );
+    }
+
+    #[test]
     fn parses_unified_diff_line_numbers() {
         let diff = parse_file_diff(
             "src/example.ts",
