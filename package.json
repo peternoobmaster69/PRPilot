@@ -1,0 +1,25 @@
+{
+  "name": "prpilot",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/desktop"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @prpilot/desktop",
+    "build": "npm run build --workspace @prpilot/desktop",
+    "typecheck": "npm run typecheck --workspace @prpilot/desktop",
+    "tauri": "npm run tauri --workspace @prpilot/desktop --",
+    "tauri:dev": "npm run tauri --workspace @prpilot/desktop -- dev",
+    "tauri:build": "npm run tauri --workspace @prpilot/desktop -- build",
+    "release:prepare": "node scripts/prepare-release.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@tauri-apps/plugin-log": "^2.9.0",
+    "@tauri-apps/plugin-process": "^2.3.1",
+    "@tauri-apps/plugin-updater": "^2.10.1"
+  }
+}
