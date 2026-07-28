@@ -36,6 +36,17 @@ pub struct CommitInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ChangedSymbol {
+    pub file_path: String,
+    pub name: String,
+    pub kind: String,
+    pub start_line: usize,
+    pub end_line: usize,
+    pub exported: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Finding {
     pub id: String,
     pub rule_id: String,
@@ -98,6 +109,8 @@ pub struct AnalysisResult {
     pub additions: i64,
     pub deletions: i64,
     pub changed_files: Vec<ChangedFile>,
+    #[serde(default)]
+    pub changed_symbols: Vec<ChangedSymbol>,
     pub commits: Vec<CommitInfo>,
     pub findings: Vec<Finding>,
     pub score_breakdown: Vec<ScoreItem>,

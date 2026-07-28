@@ -1,4 +1,5 @@
 mod ai_analyzer;
+mod code_parser;
 mod db;
 mod git_analyzer;
 mod github_client;
@@ -78,6 +79,7 @@ fn build_and_save_analysis(
 ) -> Result<AnalysisResult, String> {
     let files = git_analyzer::changed_files(&repository)?;
     let commits = git_analyzer::commits(&repository)?;
+    let changed_symbols = code_parser::analyze(&repository, &files)?;
     let diff = git_analyzer::compact_diff(&repository, 80_000)?;
     let (findings, readiness_score, verdict, score_breakdown) =
         rule_engine::evaluate(&files, &diff);
@@ -93,6 +95,7 @@ fn build_and_save_analysis(
         additions,
         deletions,
         changed_files: files,
+        changed_symbols,
         commits,
         findings,
         score_breakdown,
