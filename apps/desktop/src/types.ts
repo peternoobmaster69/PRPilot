@@ -24,6 +24,20 @@ export interface ChangedFile {
   riskSignals: string[];
 }
 
+export interface DiffLine {
+  kind: "header" | "hunk" | "context" | "addition" | "deletion" | "meta";
+  oldLine: number | null;
+  newLine: number | null;
+  content: string;
+}
+
+export interface FileDiff {
+  path: string;
+  isBinary: boolean;
+  truncated: boolean;
+  lines: DiffLine[];
+}
+
 export interface CommitInfo {
   hash: string;
   subject: string;
@@ -141,6 +155,10 @@ export interface AppSettings {
   aiEnabled: boolean;
   aiEndpoint: string;
   aiModel: string;
+  aiApiFormat: "responses" | "chatCompletions";
+  aiAuthScheme: "bearer" | "apiKey" | "xApiKey" | "custom" | "none";
+  aiAuthHeader: string;
+  aiAuthPrefix: string;
   githubTokenConfigured: boolean;
   aiKeyConfigured: boolean;
   shareDiffHunks: boolean;

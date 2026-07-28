@@ -103,6 +103,18 @@ export function changed() {
     assert!(files.iter().any(|file| file.path == "src/account.ts"));
     assert!(files.iter().any(|file| file.path == "src/routes.ts"));
 
+    let diff =
+        git_analyzer::file_diff(&repository, "src/account.ts").expect("read line-by-line diff");
+    assert!(diff
+        .lines
+        .iter()
+        .any(|line| line.kind == "deletion" && line.content.contains("return 1")));
+    assert!(diff
+        .lines
+        .iter()
+        .any(|line| line.kind == "addition" && line.content.contains("return 2")));
+    assert!(!diff.is_binary);
+
     let commits = git_analyzer::commits(&repository).expect("read commits");
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].subject, "change account behavior");
@@ -132,6 +144,16 @@ fn detects_renamed_files_from_real_git_output() {
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].status, "renamed");
     assert_eq!(files[0].path, "src/new-name.ts");
+    let diff =
+        git_analyzer::file_diff(&repository, &files[0].path).expect("read renamed file diff");
+    assert!(diff
+        .lines
+        .iter()
+        .any(|line| line.content.contains("rename from src/old-name.ts")));
+    assert!(diff
+        .lines
+        .iter()
+        .any(|line| line.content.contains("rename to src/new-name.ts")));
 }
 
 #[test]
@@ -238,12 +260,8 @@ fn persists_and_filters_analysis_history() {
     assert_eq!(all[0].passed_test_count, 1);
     assert_eq!(all[0].failed_test_count, 1);
 
-    let filtered = db::analysis_history(
-        &connection,
-        "repository-fixture",
-        Some("feature/history"),
-    )
-    .expect("filter branch history");
+    let filtered = db::analysis_history(&connection, "repository-fixture", Some("feature/history"))
+        .expect("filter branch history");
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].readiness_score, 74);
     assert_eq!(

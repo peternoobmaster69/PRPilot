@@ -1,22 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   AnalysisResult,
   AnalysisHistoryItem,
   AppSettings,
   BranchInfo,
   CreatePrInput,
+  FileDiff,
   PullRequestDraft,
   RepositoryInfo,
   TestRunResult,
   TimelineCommit,
 } from "../types";
 
-const isTauri = () => "__TAURI_INTERNALS__" in window;
+export const isTauriRuntime = () => "__TAURI_INTERNALS__" in window;
 
 export async function chooseRepository(): Promise<RepositoryInfo | null> {
-  if (!isTauri()) {
-    throw new Error("Repository selection is available in the desktop app. Run `npm run tauri dev`.");
+  if (!isTauriRuntime()) {
+    throw new Error("Repository selection is available in the desktop app. Run `npm run tauri:dev`.");
   }
   const selected = await open({ directory: true, multiple: false, title: "Choose a Git repository" });
   return selected ? invoke<RepositoryInfo>("select_repo", { path: selected }) : null;
@@ -39,6 +41,9 @@ export const listAnalysisHistory = (repositoryId: string, branchName?: string) =
 export const getAnalysis = (analysisId: string) =>
   invoke<AnalysisResult>("get_analysis", { analysisId });
 
+export const getFileDiff = (analysisId: string, filePath: string) =>
+  invoke<FileDiff>("get_file_diff", { analysisId, filePath });
+
 export const runTest = (analysisId: string, command: string) =>
   invoke<TestRunResult>("run_test_command", { analysisId, command });
 
@@ -50,8 +55,13 @@ export const saveDraft = (analysisId: string, title: string, body: string) =>
 export const regenerateDraft = (analysisId: string) =>
   invoke<PullRequestDraft>("generate_pr_draft", { analysisId });
 
+export const getAiContextPreview = (analysisId: string) =>
+  invoke<string>("get_ai_context_preview", { analysisId });
+
 export const createGithubPr = (input: CreatePrInput) =>
   invoke<string>("create_github_pr", { input });
+
+export const openExternalUrl = (url: string) => openUrl(url);
 
 export const getSettings = () => invoke<AppSettings>("get_settings");
 

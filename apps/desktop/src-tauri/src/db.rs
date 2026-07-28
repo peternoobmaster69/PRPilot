@@ -239,11 +239,9 @@ pub fn analysis_by_id(connection: &Connection, id: &str) -> Result<AnalysisResul
 
 pub fn repository_path(connection: &Connection, id: &str) -> Result<Option<String>, String> {
     connection
-        .query_row(
-            "SELECT path FROM repositories WHERE id=?1",
-            [id],
-            |row| row.get(0),
-        )
+        .query_row("SELECT path FROM repositories WHERE id=?1", [id], |row| {
+            row.get(0)
+        })
         .optional()
         .map_err(db_error)
 }
@@ -263,7 +261,9 @@ pub fn analysis_history(
             )
             .map_err(db_error)?;
         let rows = statement
-            .query_map(params![repository_id, branch], |row| row.get::<_, String>(0))
+            .query_map(params![repository_id, branch], |row| {
+                row.get::<_, String>(0)
+            })
             .map_err(db_error)?;
         for row in rows {
             analyses.push(history_item(&row.map_err(db_error)?)?);

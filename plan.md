@@ -857,6 +857,22 @@ For macOS distribution outside the App Store, plan for signing and notarization.
 
 ## 20. Implementation Milestones
 
+### Current implementation status — July 28, 2026
+
+| Milestone | Status | Evidence |
+|---|---|---|
+| 0. Product Skeleton | Complete | Native Tauri app, navigation, responsive dark UI, and local settings are implemented. |
+| 1. Local Repo Detection | Complete | Real repository selection, validation, branch/base detection, ahead/behind, dirty state, and actionable errors are implemented. |
+| 2. Diff Dashboard | Complete | Real changed-file statistics, categories, commits, branches, timelines, persisted analysis history, and on-demand line-by-line file diffs are implemented. |
+| 3. Rule-based Risk Engine | Complete | Deterministic findings, evidence, recommendations, changed-symbol parsing, and explainable scoring are implemented. |
+| 4. Test Detection and Runner | Complete | Package-script detection, explicit confirmation, live progress, cancellation, output, status, and persistence are implemented. |
+| 5. AI-generated Analysis | Complete | AI is optional and supports configurable Responses/Chat Completions URLs and authentication; exact redacted context preview and secure key storage are implemented. |
+| 6. PR Draft Screen | Complete | Editable/previewable drafts, local persistence, regeneration feedback, three templates, clipboard copy, and exhaustive changed-file inventory are implemented. |
+| 7. GitHub Create PR | Complete | Remote validation, secure token use, draft PR creation, URL persistence, and automatic browser opening are implemented. |
+| 8. Packaging | Implementation complete; publishing gated | Windows debug/release MSI and NSIS bundles build and launch locally. Signed updater, durable logs, release notes, and Windows/macOS release automation are configured. A real GitHub remote plus publisher-owned Windows, Apple, and updater signing credentials are still required to execute and validate public Windows/macOS distribution. |
+
+Local verification completed on Windows: TypeScript typecheck/build, Rust formatting, strict Clippy, 21 Rust tests, debug installers, release installers, and executable launch smoke test all pass.
+
 ### Milestone 0: Product Skeleton
 
 Deliverables:
@@ -915,6 +931,7 @@ File classification
 Commit list
 Branch overview cards
 Changed-files panel
+Expandable unified diff with old/new line numbers
 ```
 
 Definition of done:

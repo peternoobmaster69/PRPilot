@@ -116,7 +116,7 @@ fn build_and_save_analysis(
     let mut connection = db::connect(&state.database_path)?;
     let settings = db::load_settings(&connection)?;
     if settings.ai_enabled {
-        let api_key = security::get_secret("openai_api_key")?;
+        let api_key = ai_api_key(&settings)?;
         let selected_diff = settings.share_diff_hunks.then_some(diff.as_str());
         analysis.draft = ai_analyzer::enhance_draft(&analysis, &settings, &api_key, selected_diff)?;
     }
@@ -166,6 +166,21 @@ fn list_analysis_history(
 #[tauri::command]
 fn get_analysis(state: State<AppState>, analysis_id: String) -> Result<AnalysisResult, String> {
     db::analysis_by_id(&db::connect(&state.database_path)?, &analysis_id)
+}
+
+#[tauri::command]
+fn get_file_diff(
+    state: State<AppState>,
+    analysis_id: String,
+    file_path: String,
+) -> Result<FileDiff, String> {
+    let analysis = db::analysis_by_id(&db::connect(&state.database_path)?, &analysis_id)?;
+    let file = analysis
+        .changed_files
+        .iter()
+        .find(|file| file.path == file_path)
+        .ok_or_else(|| "This file does not belong to the selected analysis.".to_string())?;
+    git_analyzer::file_diff(&analysis.repository, &file.path)
 }
 
 #[tauri::command]
@@ -289,7 +304,7 @@ fn generate_pr_draft(
     let mut draft = pr_composer::compose(&analysis);
     let settings = db::load_settings(&connection)?;
     if settings.ai_enabled {
-        let api_key = security::get_secret("openai_api_key")?;
+        let api_key = ai_api_key(&settings)?;
         let diff = settings
             .share_diff_hunks
             .then(|| git_analyzer::compact_diff(&analysis.repository, 80_000))
@@ -297,6 +312,18 @@ fn generate_pr_draft(
         draft = ai_analyzer::enhance_draft(&analysis, &settings, &api_key, diff.as_deref())?;
     }
     db::save_draft(&connection, &mut analysis, draft.title, draft.body)
+}
+
+#[tauri::command]
+fn get_ai_context_preview(state: State<AppState>, analysis_id: String) -> Result<String, String> {
+    let connection = db::connect(&state.database_path)?;
+    let analysis = db::analysis_by_id(&connection, &analysis_id)?;
+    let settings = db::load_settings(&connection)?;
+    let diff = settings
+        .share_diff_hunks
+        .then(|| git_analyzer::compact_diff(&analysis.repository, 80_000))
+        .transpose()?;
+    ai_analyzer::context_preview(&analysis, diff.as_deref())
 }
 
 #[tauri::command]
@@ -324,19 +351,33 @@ fn save_settings(
     github_token: Option<String>,
     ai_api_key: Option<String>,
 ) -> Result<AppSettings, String> {
+    settings.ai_endpoint = settings.ai_endpoint.trim().to_string();
+    settings.ai_model = settings.ai_model.trim().to_string();
+    settings.ai_auth_header = settings.ai_auth_header.trim().to_string();
+    ai_analyzer::validate_settings(&settings)?;
     if let Some(token) = github_token.filter(|value| !value.trim().is_empty()) {
         security::save_secret("github_token", token.trim())?;
     }
-    if let Some(key) = ai_api_key.filter(|value| !value.trim().is_empty()) {
+    let supplied_ai_key = ai_api_key.filter(|value| !value.trim().is_empty());
+    if let Some(key) = supplied_ai_key.as_ref() {
         security::save_secret("openai_api_key", key.trim())?;
+        security::verify_secret("openai_api_key", key.trim())?;
     }
     settings.github_token_configured = security::has_secret("github_token");
     settings.ai_key_configured = security::has_secret("openai_api_key");
-    if settings.ai_enabled && !settings.ai_key_configured {
-        return Err("Add an OpenAI API key before enabling AI assistance.".into());
+    if settings.ai_enabled && settings.ai_auth_scheme != "none" && !settings.ai_key_configured {
+        return Err("Add an API key before enabling AI assistance.".into());
     }
     db::save_settings(&db::connect(&state.database_path)?, &settings)?;
     Ok(settings)
+}
+
+fn ai_api_key(settings: &AppSettings) -> Result<String, String> {
+    if settings.ai_auth_scheme == "none" {
+        Ok(String::new())
+    } else {
+        security::get_secret("openai_api_key")
+    }
 }
 
 fn truncate(mut value: String, limit: usize) -> String {
@@ -347,7 +388,10 @@ fn truncate(mut value: String, limit: usize) -> String {
     value
 }
 
-fn resolve_repository(state: &State<AppState>, repository_id: &str) -> Result<RepositoryInfo, String> {
+fn resolve_repository(
+    state: &State<AppState>,
+    repository_id: &str,
+) -> Result<RepositoryInfo, String> {
     if let Some(repository) = state
         .selected_repository
         .lock()
@@ -362,15 +406,27 @@ fn resolve_repository(state: &State<AppState>, repository_id: &str) -> Result<Re
         );
     }
     let connection = db::connect(&state.database_path)?;
-    let path = db::repository_path(&connection, repository_id)?
-        .ok_or_else(|| "Repository not found. Select it again to refresh local history.".to_string())?;
+    let path = db::repository_path(&connection, repository_id)?.ok_or_else(|| {
+        "Repository not found. Select it again to refresh local history.".to_string()
+    })?;
     git_analyzer::inspect_repository(Path::new(&path), None)
 }
 
 pub fn run() {
+    std::panic::set_hook(Box::new(|info| {
+        log::error!("unhandled Rust panic: {info}");
+    }));
     tauri::Builder::default()
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .max_file_size(5_000_000)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -395,10 +451,12 @@ pub fn run() {
             get_commit_timeline,
             list_analysis_history,
             get_analysis,
+            get_file_diff,
             run_test_command,
             cancel_test_command,
             save_pr_draft,
             generate_pr_draft,
+            get_ai_context_preview,
             create_github_pr,
             get_settings,
             save_settings

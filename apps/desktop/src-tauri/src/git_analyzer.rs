@@ -1,4 +1,6 @@
-use crate::types::{BranchInfo, ChangedFile, CommitInfo, RepositoryInfo, TimelineCommit};
+use crate::types::{
+    BranchInfo, ChangedFile, CommitInfo, DiffLine, FileDiff, RepositoryInfo, TimelineCommit,
+};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -201,7 +203,9 @@ pub fn timeline(
                 .into_iter()
                 .any(|branch| branch.full_name == reference);
             if !known {
-                return Err("The selected branch no longer exists. Refresh the branch list.".into());
+                return Err(
+                    "The selected branch no longer exists. Refresh the branch list.".into(),
+                );
             }
             Some(reference)
         }
@@ -229,10 +233,7 @@ pub fn timeline(
             (parts.len() == 7).then(|| TimelineCommit {
                 hash: parts[0].to_string(),
                 short_hash: parts[1].to_string(),
-                parent_hashes: parts[2]
-                    .split_whitespace()
-                    .map(str::to_string)
-                    .collect(),
+                parent_hashes: parts[2].split_whitespace().map(str::to_string).collect(),
                 references: parts[3]
                     .split(',')
                     .map(str::trim)
@@ -255,6 +256,99 @@ pub fn compact_diff(repository: &RepositoryInfo, max_chars: usize) -> Result<Str
     )?;
     let redacted = redact(&output);
     Ok(redacted.chars().take(max_chars).collect())
+}
+
+pub fn file_diff(repository: &RepositoryInfo, path: &str) -> Result<FileDiff, String> {
+    let range = format!("{}...{}", repository.base_branch, repository.current_branch);
+    let rename_source = rename_source_path(repository, &range, path)?;
+    let mut arguments = vec![
+        "diff",
+        "--no-ext-diff",
+        "--no-color",
+        "--unified=3",
+        "--find-renames",
+        &range,
+        "--",
+        path,
+    ];
+    if let Some(source) = rename_source.as_deref() {
+        arguments.push(source);
+    }
+    let output = git(Path::new(&repository.path), &arguments)?;
+    Ok(parse_file_diff(path, &output, 5_000))
+}
+
+fn rename_source_path(
+    repository: &RepositoryInfo,
+    range: &str,
+    destination: &str,
+) -> Result<Option<String>, String> {
+    let statuses = git(
+        Path::new(&repository.path),
+        &["diff", "--name-status", "--find-renames", range],
+    )?;
+    Ok(statuses.lines().find_map(|line| {
+        let parts = line.split('\t').collect::<Vec<_>>();
+        (parts.len() >= 3
+            && parts[0].starts_with('R')
+            && parts[2].replace('\\', "/") == destination)
+            .then(|| parts[1].replace('\\', "/"))
+    }))
+}
+
+fn parse_file_diff(path: &str, output: &str, max_lines: usize) -> FileDiff {
+    let hunk_pattern =
+        regex::Regex::new(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@").expect("valid hunk regex");
+    let all_lines = output.lines().collect::<Vec<_>>();
+    let truncated = all_lines.len() > max_lines;
+    let is_binary = all_lines
+        .iter()
+        .any(|line| line.starts_with("Binary files ") || line.starts_with("GIT binary patch"));
+    let mut old_line = 0_i64;
+    let mut new_line = 0_i64;
+    let mut in_hunk = false;
+    let mut lines = Vec::with_capacity(all_lines.len().min(max_lines));
+
+    for line in all_lines.into_iter().take(max_lines) {
+        let (kind, old_number, new_number, content) =
+            if let Some(captures) = hunk_pattern.captures(line) {
+                old_line = captures[1].parse().unwrap_or(0);
+                new_line = captures[2].parse().unwrap_or(0);
+                in_hunk = true;
+                ("hunk", None, None, line)
+            } else if in_hunk && line.starts_with('+') && !line.starts_with("+++") {
+                let number = new_line;
+                new_line += 1;
+                ("addition", None, Some(number), &line[1..])
+            } else if in_hunk && line.starts_with('-') && !line.starts_with("---") {
+                let number = old_line;
+                old_line += 1;
+                ("deletion", Some(number), None, &line[1..])
+            } else if in_hunk && line.starts_with(' ') {
+                let previous = old_line;
+                let current = new_line;
+                old_line += 1;
+                new_line += 1;
+                ("context", Some(previous), Some(current), &line[1..])
+            } else if line.starts_with("\\ No newline") {
+                ("meta", None, None, line)
+            } else {
+                ("header", None, None, line)
+            };
+        lines.push(DiffLine {
+            kind: kind.into(),
+            old_line: old_number,
+            new_line: new_number,
+            content: content.into(),
+        });
+    }
+
+    FileDiff {
+        path: path.into(),
+        is_binary,
+        truncated,
+        lines,
+    }
 }
 
 pub fn remote_branch_exists(repository: &RepositoryInfo) -> Result<bool, String> {
@@ -450,5 +544,29 @@ mod tests {
     #[test]
     fn redacts_secret_like_diff_values() {
         assert!(!redact("api_key=super-secret").contains("super-secret"));
+    }
+
+    #[test]
+    fn parses_unified_diff_line_numbers() {
+        let diff = parse_file_diff(
+            "src/example.ts",
+            "diff --git a/src/example.ts b/src/example.ts\n--- a/src/example.ts\n+++ b/src/example.ts\n@@ -2,3 +2,4 @@\n same\n-old\n+new\n+extra\n end\n",
+            100,
+        );
+        assert_eq!(diff.lines[4].kind, "context");
+        assert_eq!(diff.lines[4].old_line, Some(2));
+        assert_eq!(diff.lines[5].kind, "deletion");
+        assert_eq!(diff.lines[5].old_line, Some(3));
+        assert_eq!(diff.lines[6].kind, "addition");
+        assert_eq!(diff.lines[6].new_line, Some(3));
+        assert_eq!(diff.lines[8].new_line, Some(5));
+        assert!(!diff.truncated);
+    }
+
+    #[test]
+    fn marks_large_diffs_as_truncated() {
+        let diff = parse_file_diff("large.txt", "one\ntwo\nthree\n", 2);
+        assert_eq!(diff.lines.len(), 2);
+        assert!(diff.truncated);
     }
 }

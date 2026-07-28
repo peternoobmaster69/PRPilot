@@ -6,6 +6,9 @@
   "permissions": [
     "core:default",
     "dialog:allow-open",
-    "opener:allow-open-url"
+    "log:default",
+    "opener:allow-open-url",
+    "process:default",
+    "updater:default"
   ]
 }

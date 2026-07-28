@@ -11,6 +11,7 @@ It reads Git data locally, classifies changed files, reports deterministic risks
 - Browse every local and remote branch already available in the repository, with searchable branch metadata and a read-only commit timeline.
 - Review persisted analysis history per repository or local branch and reopen any historical scan.
 - Classify source, test, config, dependency, documentation, migration, and CI files.
+- Expand any changed file to inspect its unified line-by-line diff with old/new line numbers and added/removed highlighting.
 - Parse JavaScript, JSX, TypeScript, and TSX with Tree-sitter and report only declarations, routes, suites, and tests that overlap changed diff lines.
 - Detect missing tests, authentication-sensitive changes, unsafe local-storage signals, undocumented environment/API changes, dependency changes, migrations, and CI changes.
 - Display evidence, recommendations, and the complete readiness-score breakdown.
@@ -20,8 +21,13 @@ It reads Git data locally, classifies changed files, reports deterministic risks
 - Persist code-aware changed-symbol evidence and include it in the dashboard, risk findings, local/AI PR drafts, and reviewer context.
 - Generate and edit a local Markdown PR draft, copy it, or create a GitHub draft PR.
 - Validate that a branch already exists on origin; PRPilot never pushes code.
-- Store GitHub/OpenAI credentials in OS-backed secure storage rather than SQLite.
-- Keep AI disabled by default. When enabled, send compact structured facts and optionally selected redacted diff hunks through the OpenAI Responses API.
+- Store GitHub and AI-provider credentials in OS-backed secure storage rather than SQLite.
+- Keep AI disabled by default. When enabled, preview the exact compact, redacted context before using an OpenAI-compatible or custom provider.
+- Choose readiness-report, GitHub-standard, or compact PR templates; every generated draft includes an exhaustive changed-file inventory.
+- Open a newly created draft PR in the default browser.
+- Show progress while analyzing, running tests, saving/regenerating drafts, creating PRs, and downloading updates.
+- Persist native and frontend errors to rotating local log files.
+- Check for and install cryptographically signed updates from release builds.
 
 ## Project structure
 
@@ -72,7 +78,9 @@ cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- 
 Configure credentials in Settings after launching the app:
 
 - GitHub: use a fine-grained personal access token with pull-request write access.
-- OpenAI: optional; AI assistance remains off until explicitly enabled.
+- AI provider: optional; AI assistance remains off until explicitly enabled. PRPilot supports OpenAI Responses-compatible and Chat Completions-compatible URLs with bearer, `api-key`, `x-api-key`, custom-header, or unauthenticated access.
+
+For the standard OpenAI API, use `https://api.openai.com/v1`, the Responses API format, and bearer authentication. For Azure AI or another compatible provider, enter its base or full request URL, choose the API format it exposes, and select the authentication header required by that provider. URLs ending in `/v1` automatically receive `/responses` or `/chat/completions`; other URLs are used exactly as entered.
 
 PRPilot excludes full source files, `.env` values, ignored/generated files, and common secret-like values from AI context. Diff hunks are opt-in. Local deterministic analysis works without either credential.
 
@@ -90,4 +98,4 @@ PRPilot compares the current branch with `main` or `master`, so a newly initiali
 
 ## Release builds
 
-`.github/workflows/ci.yml` verifies frontend and Rust code on Windows and macOS. `.github/workflows/release.yml` builds platform bundles for `v*` tags. Production distribution still requires the repository owner to configure Windows signing and Apple signing/notarization secrets.
+`.github/workflows/ci.yml` verifies frontend and Rust code on Windows and macOS. `.github/workflows/release.yml` validates versions and publisher credentials, builds signed platform bundles for `v*` tags, and generates the signed updater feed. See `docs/RELEASING.md` for the required updater, Windows, and Apple signing configuration.

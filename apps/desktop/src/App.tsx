@@ -28,6 +28,9 @@ import {
   TestTube2,
   X,
 } from "lucide-react";
+import { error as logError } from "@tauri-apps/plugin-log";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { check } from "@tauri-apps/plugin-updater";
 import { useEffect, useMemo, useState } from "react";
 import * as api from "./lib/api";
 import type {
@@ -35,6 +38,7 @@ import type {
   AnalysisHistoryItem,
   AppSettings,
   BranchInfo,
+  FileDiff,
   Finding,
   PullRequestDraft,
   RepositoryInfo,
@@ -56,6 +60,10 @@ const defaultSettings: AppSettings = {
   aiEnabled: false,
   aiEndpoint: "https://api.openai.com/v1",
   aiModel: "gpt-5.6-terra",
+  aiApiFormat: "responses",
+  aiAuthScheme: "bearer",
+  aiAuthHeader: "Authorization",
+  aiAuthPrefix: "",
   githubTokenConfigured: false,
   aiKeyConfigured: false,
   shareDiffHunks: false,
@@ -75,8 +83,12 @@ function App() {
   const [busy, setBusy] = useState<"loading" | "selecting" | "analyzing" | null>("loading");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [aiEnabled, setAiEnabled] = useState(false);
 
   useEffect(() => {
+    if (api.isTauriRuntime()) {
+      api.getSettings().then((settings) => setAiEnabled(settings.aiEnabled)).catch(() => undefined);
+    }
     api
       .loadLatestAnalysis()
       .then((result) => {
@@ -144,9 +156,14 @@ function App() {
             </button>
           ))}
         </nav>
-        <div className="privacy-note">
-          <ShieldAlert size={16} />
-          <span><strong>Local-first</strong>Your code stays on this device unless you enable AI.</span>
+        <div className={`privacy-note ${aiEnabled ? "ai-active" : ""}`}>
+          {aiEnabled ? <Sparkles size={16} /> : <ShieldAlert size={16} />}
+          <span>
+            <strong>{aiEnabled ? "AI enabled" : "Local-first"}</strong>
+            {aiEnabled
+              ? "Approved analysis context may be sent to your configured AI provider."
+              : "Your code stays on this device unless you enable AI."}
+          </span>
         </div>
         <div className="version">PRPilot 0.1.0</div>
       </aside>
@@ -174,6 +191,17 @@ function App() {
           </button>
         </header>
 
+        {busy && busy !== "loading" && (
+          <div className="banner activity" role="status" aria-live="polite">
+            <LoaderCircle className="spin" size={17} />
+            <span>
+              <strong>{busy === "analyzing" ? "Analyzing branch" : "Opening repository selector"}</strong>
+              <small>{busy === "analyzing"
+                ? "Reading Git changes, evaluating risks, and generating the PR draft. AI-enabled analysis can take a little longer."
+                : "Choose a local Git repository in the system dialog."}</small>
+            </span>
+          </div>
+        )}
         {error && <div className="banner error"><AlertTriangle size={17} /><span>{error}</span><button onClick={() => setError("")}><X size={16} /></button></div>}
         {notice && <div className="toast"><Check size={16} />{notice}</div>}
 
@@ -181,7 +209,7 @@ function App() {
           {busy === "loading" ? (
             <CenteredMessage icon={LoaderCircle} title="Loading workspace" detail="Restoring your latest local analysis…" spinning />
           ) : screen === "settings" ? (
-            <SettingsScreen showNotice={showNotice} />
+            <SettingsScreen showNotice={showNotice} onAiEnabledChange={setAiEnabled} />
           ) : screen === "branches" && repo ? (
             <BranchExplorer
               repository={repo}
@@ -278,9 +306,10 @@ function BranchExplorer({
           <p>{localCount} local · {remoteCount} remote · {history.length} recorded analyses</p>
         </div>
         <button className="secondary" onClick={() => load(selected)} disabled={loading}>
-          <RefreshCw size={15} className={loading ? "spin" : ""} />Refresh
+          <RefreshCw size={15} className={loading ? "spin" : ""} />{loading ? "Refreshing…" : "Refresh"}
         </button>
       </section>
+      {loading && <div className="operation-status compact" role="status"><LoaderCircle className="spin" size={16} /><span><strong>Refreshing branch history…</strong></span></div>}
       {error && <div className="inline-error"><AlertTriangle size={16} />{error}</div>}
       <div className="history-layout">
         <section className="branch-browser">
@@ -356,7 +385,8 @@ function BranchExplorer({
                       </div>
                     </div>
                     <button className="secondary" onClick={() => openAnalysis(item.id)} disabled={Boolean(opening)}>
-                      {opening === item.id ? <LoaderCircle className="spin" size={14} /> : <ArrowUpRight size={14} />}Open
+                      {opening === item.id ? <LoaderCircle className="spin" size={14} /> : <ArrowUpRight size={14} />}
+                      {opening === item.id ? "Opening…" : "Open"}
                     </button>
                   </article>
                 ))}
@@ -388,7 +418,8 @@ function Welcome({ onSelect, onAnalyze, repo, busy }: {
           </button>
         ) : (
           <button className="primary large" onClick={onAnalyze} disabled={Boolean(busy)}>
-            <Sparkles size={19} />Analyze {repo.currentBranch}
+            {busy === "analyzing" ? <LoaderCircle className="spin" size={19} /> : <Sparkles size={19} />}
+            {busy === "analyzing" ? "Analyzing branch…" : `Analyze ${repo.currentBranch}`}
           </button>
         )}
       </div>
@@ -456,16 +487,81 @@ function Overview({ analysis, onNavigate }: { analysis: AnalysisResult; onNaviga
       </Panel>
       <Panel title="Changed files" subtitle={`${analysis.changedFiles.length} files across ${categoryCounts.length} categories`}>
         <div className="category-pills">{categoryCounts.map(([name, count]) => <span key={name}>{name}<b>{count}</b></span>)}</div>
-        <div className="file-list">
-          {analysis.changedFiles.slice(0, 14).map((file) => (
-            <div className="file-row" key={file.path}>
-              <Code2 size={16} /><span><strong>{file.path}</strong><small>{file.category} · {file.status}</small></span>
-              <em className="added">+{file.additions}</em><em className="deleted">−{file.deletions}</em>
-            </div>
-          ))}
-          {analysis.changedFiles.length > 14 && <div className="more-row">+ {analysis.changedFiles.length - 14} more files</div>}
-        </div>
+        <ChangedFiles analysis={analysis} />
       </Panel>
+    </div>
+  );
+}
+
+function ChangedFiles({ analysis }: { analysis: AnalysisResult }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [loading, setLoading] = useState<string | null>(null);
+  const [diffs, setDiffs] = useState<Record<string, FileDiff>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setExpanded(null);
+    setLoading(null);
+    setDiffs({});
+    setErrors({});
+  }, [analysis.id]);
+
+  const toggle = async (filePath: string, reload = false) => {
+    if (expanded === filePath && !reload) {
+      setExpanded(null);
+      return;
+    }
+    setExpanded(filePath);
+    if (diffs[filePath] && !reload) return;
+    setLoading(filePath);
+    setErrors((current) => ({ ...current, [filePath]: "" }));
+    try {
+      const diff = await api.getFileDiff(analysis.id, filePath);
+      setDiffs((current) => ({ ...current, [filePath]: diff }));
+    } catch (caught) {
+      setErrors((current) => ({ ...current, [filePath]: toMessage(caught) }));
+    } finally {
+      setLoading((current) => current === filePath ? null : current);
+    }
+  };
+
+  return (
+    <div className="file-list">
+      {analysis.changedFiles.map((file) => {
+        const isExpanded = expanded === file.path;
+        const diff = diffs[file.path];
+        return (
+          <article className={`file-entry ${isExpanded ? "expanded" : ""}`} key={file.path}>
+            <button className="file-row" onClick={() => void toggle(file.path)} aria-expanded={isExpanded}>
+              <ChevronRight className={isExpanded ? "rotated" : ""} size={15} />
+              <Code2 size={16} />
+              <span><strong>{file.path}</strong><small>{file.category} · {file.status}</small></span>
+              <em className="added">+{file.additions}</em><em className="deleted">−{file.deletions}</em>
+            </button>
+            {isExpanded && (
+              <div className="file-diff-shell">
+                {loading === file.path && <div className="diff-message"><LoaderCircle className="spin" size={15} />Loading line-by-line changes…</div>}
+                {errors[file.path] && <div className="diff-message error"><AlertTriangle size={15} />{errors[file.path]}<button onClick={() => void toggle(file.path, true)}>Retry</button></div>}
+                {diff && diff.isBinary && <div className="diff-message">Binary files cannot be displayed line by line.</div>}
+                {diff && !diff.isBinary && diff.lines.length === 0 && <div className="diff-message">No current patch is available for this file. The branch may have changed since this analysis.</div>}
+                {diff && !diff.isBinary && diff.lines.length > 0 && (
+                  <div className="file-diff" role="region" aria-label={`Line-by-line changes for ${file.path}`}>
+                    {diff.lines.map((line, index) => (
+                      <div className={`diff-line ${line.kind}`} key={`${line.kind}-${line.oldLine}-${line.newLine}-${index}`}>
+                        <span className="line-number">{line.oldLine ?? ""}</span>
+                        <span className="line-number">{line.newLine ?? ""}</span>
+                        <span className="line-marker">{line.kind === "addition" ? "+" : line.kind === "deletion" ? "−" : " "}</span>
+                        <code>{line.content || " "}</code>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {diff?.truncated && <div className="diff-warning"><AlertTriangle size={14} />Showing the first 5,000 diff lines for performance.</div>}
+              </div>
+            )}
+          </article>
+        );
+      })}
     </div>
   );
 }
@@ -508,16 +604,18 @@ function Tests({ analysis, onChange, showNotice }: {
   showNotice: (message: string) => void;
 }) {
   const [running, setRunning] = useState("");
+  const [runError, setRunError] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const execute = async (command: string) => {
     if (!window.confirm(`Run this command inside ${analysis.repository.path}?\n\n${command}`)) return;
     setRunning(command);
+    setRunError("");
     try {
       const result = await api.runTest(analysis.id, command);
       onChange({ ...analysis, testRuns: [result, ...analysis.testRuns] });
       showNotice(result.status === "passed" ? "Command passed" : `Command ${result.status}`);
     } catch (caught) {
-      window.alert(toMessage(caught));
+      setRunError(toMessage(caught));
     } finally {
       setRunning("");
     }
@@ -525,6 +623,8 @@ function Tests({ analysis, onChange, showNotice }: {
   return (
     <div>
       <section className="page-heading"><div><p className="eyebrow">EXPLICIT EXECUTION</p><h1>Test commands</h1><p>Commands are detected from repository metadata. Nothing runs without your confirmation.</p></div></section>
+      {running && <div className="operation-status" role="status" aria-live="polite"><LoaderCircle className="spin" size={18} /><span><strong>Running test command</strong><small>{running}</small></span></div>}
+      {runError && <div className="inline-error"><AlertTriangle size={16} /><span>{runError}</span><button onClick={() => setRunError("")}><X size={15} /></button></div>}
       <Panel title="Suggested commands" subtitle={`${analysis.suggestedTests.length} detected from package scripts`}>
         <div className="command-list">
           {analysis.suggestedTests.length === 0 ? <EmptyLine text="No supported test scripts were detected." /> : analysis.suggestedTests.map((item) => (
@@ -565,47 +665,105 @@ function Draft({ analysis, onChange, showNotice }: {
 }) {
   const [draft, setDraft] = useState<PullRequestDraft>(analysis.draft);
   const [saving, setSaving] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
   const [preview, setPreview] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [operationError, setOperationError] = useState("");
+  const [template, setTemplate] = useState<DraftTemplate>("readiness");
+  const [contextPreview, setContextPreview] = useState<string | null>(null);
+  const [loadingContext, setLoadingContext] = useState(false);
   useEffect(() => setDraft(analysis.draft), [analysis.draft]);
 
   const persist = async () => {
     setSaving(true);
+    setOperationError("");
     try {
       const saved = await api.saveDraft(analysis.id, draft.title, draft.body);
       setDraft(saved);
       onChange({ ...analysis, draft: saved });
       showNotice("Draft saved locally");
     } catch (caught) {
-      window.alert(toMessage(caught));
+      setOperationError(toMessage(caught));
     } finally {
       setSaving(false);
     }
   };
   const regenerate = async () => {
-    if (!window.confirm("Replace the current draft with a newly generated local draft?")) return;
+    if (!window.confirm("Replace the current draft with a newly generated draft?")) return;
+    setRegenerating(true);
+    setOperationError("");
     try {
-      const generated = await api.regenerateDraft(analysis.id);
+      let generated = await api.regenerateDraft(analysis.id);
+      if (template !== "readiness") {
+        generated = await api.saveDraft(
+          analysis.id,
+          generated.title,
+          applyDraftTemplate(generated.body, template),
+        );
+      }
       setDraft(generated);
       onChange({ ...analysis, draft: generated });
       showNotice("Draft regenerated");
     } catch (caught) {
-      window.alert(toMessage(caught));
+      setOperationError(toMessage(caught));
+    } finally {
+      setRegenerating(false);
     }
   };
   const copy = async () => {
     await navigator.clipboard.writeText(`# ${draft.title}\n\n${draft.body}`);
     showNotice("PR draft copied");
   };
+  const changeTemplate = async (nextTemplate: DraftTemplate) => {
+    if (nextTemplate === template) return;
+    if (!window.confirm("Apply this template to the current draft body? Sections excluded by the template will be removed.")) return;
+    setSaving(true);
+    setOperationError("");
+    try {
+      const saved = await api.saveDraft(
+        analysis.id,
+        draft.title,
+        applyDraftTemplate(draft.body, nextTemplate),
+      );
+      setTemplate(nextTemplate);
+      setDraft(saved);
+      onChange({ ...analysis, draft: saved });
+      showNotice("PR template applied");
+    } catch (caught) {
+      setOperationError(toMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const toggleContextPreview = async () => {
+    if (contextPreview !== null) {
+      setContextPreview(null);
+      return;
+    }
+    setLoadingContext(true);
+    setOperationError("");
+    try {
+      setContextPreview(await api.getAiContextPreview(analysis.id));
+    } catch (caught) {
+      setOperationError(toMessage(caught));
+    } finally {
+      setLoadingContext(false);
+    }
+  };
   const create = async () => {
     if (!window.confirm("Create a draft pull request on GitHub? Your branch must already be pushed.")) return;
     setCreating(true);
+    setOperationError("");
     try {
       const url = await api.createGithubPr({ analysisId: analysis.id, title: draft.title, body: draft.body, draft: true });
       showNotice("GitHub draft PR created");
-      window.alert(`Pull request created:\n${url}`);
+      try {
+        await api.openExternalUrl(url);
+      } catch (caught) {
+        setOperationError(`Pull request created at ${url}, but the browser could not be opened: ${toMessage(caught)}`);
+      }
     } catch (caught) {
-      window.alert(toMessage(caught));
+      setOperationError(toMessage(caught));
     } finally {
       setCreating(false);
     }
@@ -615,10 +773,32 @@ function Draft({ analysis, onChange, showNotice }: {
       <section className="page-heading">
         <div><p className="eyebrow">REVIEWER-READY OUTPUT</p><h1>Pull request draft</h1><p>Edit the locally generated template, preview it, then copy or create a GitHub draft PR.</p></div>
         <div className="heading-actions">
-          <button className="secondary" onClick={regenerate}><RotateCcw size={15} />Regenerate</button>
-          <button className="primary" onClick={persist} disabled={saving}><Save size={15} />{saving ? "Saving…" : "Save"}</button>
+          <label className="template-picker"><select aria-label="PR draft template" value={template} onChange={(event) => void changeTemplate(event.target.value as DraftTemplate)} disabled={saving || regenerating || creating}><option value="readiness">Readiness report</option><option value="github">GitHub standard</option><option value="compact">Compact</option></select></label>
+          <button className="secondary" onClick={toggleContextPreview} disabled={loadingContext || regenerating}>
+            {loadingContext ? <LoaderCircle className="spin" size={15} /> : <Code2 size={15} />}
+            {loadingContext ? "Loading context…" : contextPreview === null ? "Preview AI context" : "Hide AI context"}
+          </button>
+          <button className="secondary" onClick={regenerate} disabled={regenerating || saving || creating}>
+            {regenerating ? <LoaderCircle className="spin" size={15} /> : <RotateCcw size={15} />}
+            {regenerating ? "Regenerating…" : "Regenerate"}
+          </button>
+          <button className="primary" onClick={persist} disabled={saving || regenerating || creating}><Save size={15} />{saving ? "Saving…" : "Save"}</button>
         </div>
       </section>
+      {regenerating && (
+        <div className="operation-status" role="status" aria-live="polite">
+          <LoaderCircle className="spin" size={18} />
+          <span><strong>Generating your PR draft</strong><small>Building from local analysis and, when AI is enabled, waiting for the configured provider…</small></span>
+        </div>
+      )}
+      {saving && <div className="operation-status compact" role="status"><LoaderCircle className="spin" size={16} /><span><strong>Saving draft locally…</strong></span></div>}
+      {creating && <div className="operation-status" role="status"><LoaderCircle className="spin" size={18} /><span><strong>Creating GitHub draft PR</strong><small>Waiting for GitHub to confirm the pull request…</small></span></div>}
+      {operationError && <div className="inline-error"><AlertTriangle size={16} /><span>{operationError}</span><button onClick={() => setOperationError("")}><X size={15} /></button></div>}
+      {contextPreview !== null && (
+        <Panel title="Exact AI context" subtitle="These are the fields and values sent to your configured provider. Credentials are never included.">
+          <pre className="context-preview">{contextPreview}</pre>
+        </Panel>
+      )}
       <div className="draft-tabs"><button className={!preview ? "active" : ""} onClick={() => setPreview(false)}>Edit</button><button className={preview ? "active" : ""} onClick={() => setPreview(true)}>Preview</button></div>
       <Panel className="draft-panel">
         {!preview ? (
@@ -631,36 +811,150 @@ function Draft({ analysis, onChange, showNotice }: {
         )}
       </Panel>
       <div className="draft-actions">
-        <button className="secondary" onClick={copy}><Copy size={16} />Copy markdown</button>
-        <button className="github-button" onClick={create} disabled={creating}><Github size={17} />{creating ? "Creating…" : "Create draft PR"}<ArrowUpRight size={15} /></button>
+        <button className="secondary" onClick={copy} disabled={regenerating || saving || creating}><Copy size={16} />Copy markdown</button>
+        <button className="github-button" onClick={create} disabled={creating || regenerating || saving}><Github size={17} />{creating ? "Creating…" : "Create draft PR"}<ArrowUpRight size={15} /></button>
       </div>
     </div>
   );
 }
 
-function SettingsScreen({ showNotice }: { showNotice: (message: string) => void }) {
+type DraftTemplate = "readiness" | "github" | "compact";
+
+function applyDraftTemplate(body: string, template: DraftTemplate): string {
+  if (template === "readiness") return body;
+  const included = template === "github"
+    ? new Set(["summary", "changes", "risks", "test evidence", "file inventory"])
+    : new Set(["summary", "changes", "test evidence", "file inventory"]);
+  const sections: string[] = [];
+  let current: string[] = [];
+  let include = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (line.startsWith("## ")) {
+      if (include && current.length > 0) sections.push(current.join("\n").trim());
+      const heading = line.slice(3).trim().toLowerCase();
+      include = included.has(heading);
+      current = include ? [line] : [];
+    } else if (include) {
+      current.push(line);
+    }
+  }
+  if (include && current.length > 0) sections.push(current.join("\n").trim());
+  return `${sections.join("\n\n")}\n`;
+}
+
+function SettingsScreen({ showNotice, onAiEnabledChange }: {
+  showNotice: (message: string) => void;
+  onAiEnabledChange: (enabled: boolean) => void;
+}) {
   const [settings, setSettings] = useState(defaultSettings);
   const [githubToken, setGithubToken] = useState("");
   const [aiKey, setAiKey] = useState("");
   const [saving, setSaving] = useState(false);
-  useEffect(() => { api.getSettings().then(setSettings).catch(() => undefined); }, []);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<{ kind: "success" | "error" | "info"; message: string } | null>(null);
+  const [status, setStatus] = useState<{ kind: "success" | "error" | "info"; message: string } | null>(
+    api.isTauriRuntime() ? null : {
+      kind: "error",
+      message: "Settings require the desktop runtime. Start PRPilot with `npm run tauri:dev`.",
+    },
+  );
+  useEffect(() => {
+    if (!api.isTauriRuntime()) return;
+    api.getSettings()
+      .then((loaded) => {
+        setSettings(loaded);
+        setStatus(null);
+      })
+      .catch((caught) => setStatus({ kind: "error", message: `Could not load settings: ${toMessage(caught)}` }));
+  }, []);
   const save = async () => {
+    if (!api.isTauriRuntime()) {
+      setStatus({ kind: "error", message: "Settings cannot be saved in browser-only mode. Run `npm run tauri:dev`." });
+      return;
+    }
     setSaving(true);
+    setStatus({ kind: "info", message: "Saving settings…" });
     try {
       const saved = await api.saveSettings(settings, githubToken || undefined, aiKey || undefined);
       setSettings(saved);
+      onAiEnabledChange(saved.aiEnabled);
       setGithubToken("");
       setAiKey("");
+      setStatus({
+        kind: "success",
+        message: saved.aiAuthScheme === "none"
+          ? "Settings saved. This provider does not require an API key."
+          : saved.aiKeyConfigured
+            ? "Settings and API key saved securely."
+            : "Settings saved. Add an API key before enabling AI assistance.",
+      });
       showNotice("Settings saved");
     } catch (caught) {
-      window.alert(toMessage(caught));
+      setStatus({ kind: "error", message: `Could not save settings: ${toMessage(caught)}` });
     } finally {
       setSaving(false);
     }
   };
+  const updateAuthScheme = (aiAuthScheme: AppSettings["aiAuthScheme"]) => {
+    const header = aiAuthScheme === "custom"
+      ? settings.aiAuthHeader || "Authorization"
+      : aiAuthScheme === "apiKey"
+        ? "api-key"
+        : aiAuthScheme === "xApiKey"
+          ? "x-api-key"
+          : "Authorization";
+    setSettings({ ...settings, aiAuthScheme, aiAuthHeader: header });
+  };
+  const keyStatus = settings.aiAuthScheme === "none"
+    ? "Not required"
+    : settings.aiKeyConfigured
+      ? "Configured"
+      : "Not configured";
+  const checkForUpdates = async () => {
+    if (!api.isTauriRuntime()) {
+      setUpdateStatus({ kind: "error", message: "Updates can only be checked from the desktop app." });
+      return;
+    }
+    setCheckingUpdate(true);
+    setUpdateStatus({ kind: "info", message: "Checking for updates…" });
+    try {
+      const update = await check();
+      if (!update) {
+        setUpdateStatus({ kind: "success", message: "PRPilot is up to date." });
+        return;
+      }
+      const accepted = window.confirm(
+        `PRPilot ${update.version} is available.${update.body ? `\n\n${update.body}` : ""}\n\nDownload and install it now?`,
+      );
+      if (!accepted) {
+        setUpdateStatus({ kind: "info", message: `Version ${update.version} is available when you are ready.` });
+        return;
+      }
+      let downloaded = 0;
+      let total: number | undefined;
+      await update.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          total = event.data.contentLength;
+          setUpdateStatus({ kind: "info", message: `Downloading PRPilot ${update.version}…` });
+        } else if (event.event === "Progress") {
+          downloaded += event.data.chunkLength;
+          const progress = total ? ` ${Math.min(100, Math.round((downloaded / total) * 100))}%` : "";
+          setUpdateStatus({ kind: "info", message: `Downloading PRPilot ${update.version}…${progress}` });
+        } else {
+          setUpdateStatus({ kind: "info", message: "Update installed. Restarting PRPilot…" });
+        }
+      });
+      await relaunch();
+    } catch (caught) {
+      setUpdateStatus({ kind: "error", message: `Could not check for updates: ${toMessage(caught)}` });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
   return (
     <div>
-      <section className="page-heading"><div><p className="eyebrow">LOCAL PREFERENCES</p><h1>Settings</h1><p>Credentials use OS secure storage and are never written to the local analysis database.</p></div><button className="primary" onClick={save} disabled={saving}><Save size={16} />{saving ? "Saving…" : "Save settings"}</button></section>
+      <section className="page-heading"><div><p className="eyebrow">LOCAL PREFERENCES</p><h1>Settings</h1><p>Credentials use OS secure storage and are never written to the local analysis database.</p></div><button className="primary" onClick={save} disabled={saving || !api.isTauriRuntime()}><Save size={16} />{saving ? "Saving…" : "Save settings"}</button></section>
+      {status && <div className={`settings-status ${status.kind}`} role="status">{status.message}</div>}
       <Panel title="GitHub" subtitle="Required only when creating a pull request">
         <div className="settings-form">
           <label>Personal access token<span className={`connection ${settings.githubTokenConfigured ? "connected" : ""}`}>{settings.githubTokenConfigured ? "Configured" : "Not configured"}</span><input type="password" value={githubToken} onChange={(event) => setGithubToken(event.target.value)} placeholder={settings.githubTokenConfigured ? "Enter a new token to replace it" : "github_pat_…"} autoComplete="off" /></label>
@@ -671,13 +965,28 @@ function SettingsScreen({ showNotice }: { showNotice: (message: string) => void 
         <div className="settings-form">
           <Toggle label="Enable AI-enhanced summaries" detail="Sends only the redacted context you approve." checked={settings.aiEnabled} onChange={(checked) => setSettings({ ...settings, aiEnabled: checked })} />
           <Toggle label="Include selected diff hunks" detail="Off by default. Secret-like values are still redacted locally." checked={settings.shareDiffHunks} onChange={(checked) => setSettings({ ...settings, shareDiffHunks: checked })} />
-          <label>API endpoint<input value={settings.aiEndpoint} onChange={(event) => setSettings({ ...settings, aiEndpoint: event.target.value })} /></label>
+          <label>API format<select value={settings.aiApiFormat} onChange={(event) => setSettings({ ...settings, aiApiFormat: event.target.value as AppSettings["aiApiFormat"] })}><option value="responses">Responses API</option><option value="chatCompletions">Chat Completions compatible</option></select></label>
+          <p>Choose Responses for OpenAI and compatible providers, or Chat Completions for providers that expose `/chat/completions`.</p>
+          <label>API URL<input value={settings.aiEndpoint} onChange={(event) => setSettings({ ...settings, aiEndpoint: event.target.value })} placeholder="https://api.example.com/v1" /></label>
+          <p>A base URL ending in `/v1` gets the selected API path automatically. Any other URL is used exactly as entered.</p>
           <label>Model<input value={settings.aiModel} onChange={(event) => setSettings({ ...settings, aiModel: event.target.value })} /></label>
-          <label>API key<span className={`connection ${settings.aiKeyConfigured ? "connected" : ""}`}>{settings.aiKeyConfigured ? "Configured" : "Not configured"}</span><input type="password" value={aiKey} onChange={(event) => setAiKey(event.target.value)} placeholder={settings.aiKeyConfigured ? "Enter a new key to replace it" : "sk-…"} autoComplete="off" /></label>
+          <label>Authentication<select value={settings.aiAuthScheme} onChange={(event) => updateAuthScheme(event.target.value as AppSettings["aiAuthScheme"])}><option value="bearer">Authorization: Bearer</option><option value="apiKey">api-key header</option><option value="xApiKey">x-api-key header</option><option value="custom">Custom header</option><option value="none">No authentication</option></select></label>
+          {settings.aiAuthScheme === "custom" && <label>Custom key header<input value={settings.aiAuthHeader} onChange={(event) => setSettings({ ...settings, aiAuthHeader: event.target.value })} placeholder="Authorization" /></label>}
+          {settings.aiAuthScheme === "custom" && <label>Key value prefix (optional)<input value={settings.aiAuthPrefix} onChange={(event) => setSettings({ ...settings, aiAuthPrefix: event.target.value })} placeholder="Example: Token " /></label>}
+          <label>API key<span className={`connection ${settings.aiKeyConfigured || settings.aiAuthScheme === "none" ? "connected" : ""}`}>{keyStatus}</span><input type="password" value={aiKey} onChange={(event) => setAiKey(event.target.value)} placeholder={settings.aiKeyConfigured ? "Enter a new key to replace it" : "Enter the provider API key"} autoComplete="off" disabled={settings.aiAuthScheme === "none"} /></label>
         </div>
       </Panel>
       <Panel title="Privacy boundaries">
         <ul className="privacy-list"><li><Check size={15} />Full source files and environment values are never sent.</li><li><Check size={15} />Ignored files, generated output, and common secret patterns are excluded.</li><li><Check size={15} />Test execution always requires an explicit click and confirmation.</li><li><Check size={15} />PRPilot never pushes your branch.</li></ul>
+      </Panel>
+      <Panel
+        title="Updates"
+        subtitle="Release builds verify signed updates before installing them"
+        action={<button className="secondary" onClick={checkForUpdates} disabled={checkingUpdate || !api.isTauriRuntime()}><RefreshCw className={checkingUpdate ? "spin" : ""} size={16} />{checkingUpdate ? "Checking…" : "Check for updates"}</button>}
+      >
+        {updateStatus
+          ? <div className={`settings-status ${updateStatus.kind}`} role="status">{updateStatus.message}</div>
+          : <p>Update checks use the signed release feed configured by the PRPilot publisher.</p>}
       </Panel>
     </div>
   );
@@ -713,6 +1022,12 @@ function SimpleMarkdown({ value }: { value: string }) {
   })}</div>;
 }
 function formatDate(value: string) { return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value)); }
-function toMessage(error: unknown) { return error instanceof Error ? error.message : String(error); }
+function toMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (api.isTauriRuntime()) {
+    void logError(`Operation failed: ${message}`).catch(() => undefined);
+  }
+  return message;
+}
 
 export default App;

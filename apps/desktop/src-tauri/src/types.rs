@@ -28,6 +28,24 @@ pub struct ChangedFile {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DiffLine {
+    pub kind: String,
+    pub old_line: Option<i64>,
+    pub new_line: Option<i64>,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDiff {
+    pub path: String,
+    pub is_binary: bool,
+    pub truncated: bool,
+    pub lines: Vec<DiffLine>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CommitInfo {
     pub hash: String,
     pub subject: String,
@@ -163,11 +181,15 @@ pub struct AnalysisResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct AppSettings {
     pub ai_enabled: bool,
     pub ai_endpoint: String,
     pub ai_model: String,
+    pub ai_api_format: String,
+    pub ai_auth_scheme: String,
+    pub ai_auth_header: String,
+    pub ai_auth_prefix: String,
     pub github_token_configured: bool,
     pub ai_key_configured: bool,
     pub share_diff_hunks: bool,
@@ -179,6 +201,10 @@ impl Default for AppSettings {
             ai_enabled: false,
             ai_endpoint: "https://api.openai.com/v1".into(),
             ai_model: "gpt-5.6-terra".into(),
+            ai_api_format: "responses".into(),
+            ai_auth_scheme: "bearer".into(),
+            ai_auth_header: "Authorization".into(),
+            ai_auth_prefix: String::new(),
             github_token_configured: false,
             ai_key_configured: false,
             share_diff_hunks: false,
